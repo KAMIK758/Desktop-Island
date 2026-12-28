@@ -89,14 +89,41 @@ internal static class Synthetic
         Sql("thread_history_1",$$"""
             INSERT INTO thread_items VALUES ('{{id}}','u','prompt','agentMessage','{"phase":"final_answer","questions":[{}]}',1);
             """);
-        Assert(app.Read(start,now).Status=="等待响应","structured prompt");
+        var prompt=app.Read(start,now);
+        Assert(prompt.Status=="等待你操作" && prompt.NeedsInput && !prompt.Working,"structured prompt");
+        Assert(!(prompt with {Running=false}).NeedsInput && !(prompt with {Connected=false}).NeedsInput &&
+               !(prompt with {Titles=[]}).NeedsInput, "require running, connected and identified turn");
         Sql("thread_history_1",$$"""
-            INSERT INTO thread_items VALUES ('{{id}}','u','input','userMessage','{}',2);
+            INSERT INTO thread_items VALUES ('{{id}}','u','progress','agentMessage','{"phase":"commentary","questions":[]}',2),
+                ('{{id}}','u','during','commandExecution','{"status":"inProgress"}',3);
             """);
-        Assert(app.Read(start,now).Status=="正在执行","resume");
+        Assert(app.Read(start,now.AddSeconds(1)).NeedsInput,"async question survives intervening work and commentary");
+        Sql("thread_history_1","UPDATE thread_turns SET status='interrupted'");
+        Assert(!app.Read(start,now).NeedsInput,"interrupted prompt cleared");
+        Sql("thread_history_1","UPDATE thread_turns SET status='inProgress',error_json='{}'");
+        Assert(!app.Read(start,now).NeedsInput,"errored prompt cleared");
+        Sql("thread_history_1","UPDATE thread_turns SET status='completed',error_json=null,final_agent_item_id='prompt'");
+        var closed=app.Read(start,now);
+        Assert(!closed.NeedsInput && !closed.Working && closed.Status=="等待响应" && done==0 && replied==0,
+            "closed turn no longer actionable and not a completion");
+        Sql("thread_history_1","UPDATE thread_turns SET status='inProgress',final_agent_item_id=null");
+        Sql("thread_history_1",$$"""
+            INSERT INTO thread_items VALUES ('{{id}}','u','input','userMessage','{}',4),
+                ('{{id}}','u','continued','agentMessage','{"questions":null}',5);
+            """);
+        var resumed=app.Read(start,now);
+        Assert(resumed.Working && !resumed.NeedsInput,"resume after input without relighting on progress");
+        Sql("thread_history_1",$$"""
+            INSERT INTO thread_items VALUES ('{{id}}','u','prompt2','agentMessage','{"questions":[{},{}]}',6);
+            """);
+        Assert(app.Read(start,now).NeedsInput,"new prompt in same turn");
+        Sql("thread_history_1",$$"""
+            INSERT INTO thread_items VALUES ('{{id}}','u','input2','userMessage','{}',7);
+            """);
+        Assert(!app.Read(start,now).NeedsInput,"second prompt cleared");
         Sql("thread_history_1",$$"""
             UPDATE thread_turns SET status='completed',completed_at={{s}},final_agent_item_id='final';
-            INSERT INTO thread_items VALUES ('{{id}}','u','final','agentMessage','{"phase":"final_answer","questions":null}',3);
+            INSERT INTO thread_items VALUES ('{{id}}','u','final','agentMessage','{"phase":"final_answer","questions":null}',8);
             """);
         app.Read(start,now.AddSeconds(1)); app.Read(start,now.AddSeconds(5)); app.Read(start,now.AddSeconds(9));
         Assert(replied==1 && done==0,"normal turn only replied once");
@@ -124,6 +151,21 @@ internal static class Synthetic
         var row = snap.Rows[0] with { Work=true };
         var ended = row with { State="completed",Answered=true,Ended=s };
         CodexTracker.Result Observe(CodexTaskRow r,int t=0)=>tracker.Observe([r],start,now.AddSeconds(t));
+        var request=row with {Waiting=true};
+        Assert(Observe(request).Status==CodexState.InputStatus,"flag explicit question");
+        Assert(Observe(row with{Turn="new"}).Status=="正在执行","new turn clears unanswered prompt");
+        foreach (string flag in new[]{"waitingOnApproval","waitingOnUserInput"})
+            Assert(Observe(row with {State=flag}).Status==CodexState.InputStatus, "explicit waiting status");
+        foreach (var passive in new[]{row, row with{GoalState="paused"},row with{GoalState="blocked"},
+                     row with{GoalState="budgetLimited"},ended with{Queued=true},ended with{GoalState="active",GoalId="g"},
+                     request with{Turn=""},request with{State="interrupted"},request with{State="failed"},
+                     request with{UpdatedMs=ms-16*60000},request with{UpdatedMs=ms+60000},
+                     request with{GoalId="g",GoalUpdatedMs=ms,GoalState="complete"}})
+            Assert(Observe(passive).Status!=CodexState.InputStatus,"no prompt for passive, stale or ended state");
+        var multiple=tracker.Observe([row,request with{Thread="alt",Name="待确认"}],start,now);
+        Assert(multiple.Status==CodexState.InputStatus && multiple.Titles.SequenceEqual(new[]{"待确认",row.Name}),
+            "actionable prompt before concurrent running task");
+        tracker.Clear();
         Assert(Observe(ended).Events.Count==0,"no startup replay");
         foreach (var skip in new[] {
           ended with { State="interrupted" }, ended with { State="failed" }, ended with { State="canceled" },

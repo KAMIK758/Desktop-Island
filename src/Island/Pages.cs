@@ -80,7 +80,7 @@ internal partial class Notch
     }
     FrameworkElement ResumeRow()
     {
-        var track=Split(MarginOf(Cover(media,25),0,0,9),Text(media?.Title??"",12,Grey),fitStart:true);
+        var track=Split(MarginOf(Cover(media,25,false),0,0,9),Text(media?.Title??"",12,Grey),fitStart:true);
         var row=Btn(track,()=>Go(View.Player),null,"打开音乐播放器",FullWidth,31);
         row.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         row.ToolTip=null;
@@ -231,7 +231,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.7",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.8",12,Grey),0,8,0,5));
         return p;
     }
 }

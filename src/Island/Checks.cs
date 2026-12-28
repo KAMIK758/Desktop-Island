@@ -53,7 +53,7 @@ internal partial class Notch
         if(kind=="cover"){await CheckCover(log);return;}
         if(kind=="transport"){await CheckTransport(sample,music,log);return;}
         if(kind=="windows"){await CheckWindows(sample,log);return;}
-        if(kind=="lights"){await CheckLights(sample,music,log);return;}
+        if(kind=="lights"){await CheckLights(sample,music,log);await CheckEffects(sample,music,log);return;}
         if(kind=="release"){await CheckRelease(sample,log);return;}
         if(kind=="displays"){await CheckDisplays(sample,music,log);return;}
         if(kind=="host"){
@@ -160,6 +160,7 @@ internal partial class Notch
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
             using var file=File.Create(Path.Combine(dir,name+".png"));png.Save(file);
         }
+        CheckHourlyWeather(sample,music,log);
         Assert(mode==Mode.Weather,"Weather priority");await Snap("weather");
         peek=true;await Snap("preview");peek=false;
         Open(View.Home);await Snap("forecast");Collapse();

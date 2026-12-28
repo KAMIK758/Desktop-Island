@@ -17,6 +17,7 @@ internal sealed record Place(string Label,double Lat,double Lon,bool Automatic=f
 }
 internal sealed record Reading(Place Place,DateTimeOffset Time,int Code,int Degrees,bool Day)
 {
+    public WeatherHour[] Hourly {get;init;}=[];
     public bool Fresh(Place? place,DateTimeOffset now) => place==Place && Time<=now && now-Time < TimeSpan.FromHours(2);
     public string Temp => $"{Degrees}°C";
     public string Name => Code switch
@@ -115,11 +116,13 @@ internal sealed class WeatherService : IDisposable
     }
     public async Task<Reading> Fetch(Place p)
     {
-        var url=FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={p.Lat:F1}&longitude={p.Lon:F1}&current=temperature_2m,weather_code,is_day&timezone=auto");
+        // Include the current hour plus enough look-ahead for two hours of offline cache.
+        var url=FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={p.Lat:F1}&longitude={p.Lon:F1}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day,precipitation_probability&forecast_hours=8&timezone=auto&timeformat=unixtime");
         using var j=JsonDocument.Parse(await http.GetStringAsync(url));
         var r=j.RootElement.GetProperty("current");
         return new(p,DateTimeOffset.Now,r.GetProperty("weather_code").GetInt32(),
-            (int)Math.Round(r.GetProperty("temperature_2m").GetDouble(),MidpointRounding.AwayFromZero),r.GetProperty("is_day").GetInt32()!=0);
+            (int)Math.Round(r.GetProperty("temperature_2m").GetDouble(),MidpointRounding.AwayFromZero),r.GetProperty("is_day").GetInt32()!=0)
+            {Hourly=WeatherHour.Parse(j.RootElement)};
     }
     public void Dispose()=>http.Dispose();
 }
@@ -169,7 +172,9 @@ internal sealed record ChatNotice(ChatApp App,string Title,string Body,long Unti
 internal sealed class Logic
 {
     public bool Quiet;
-    public Notice? Status,TaskDone;
+    public Notice? Status,TaskDone,TimerDone;
+    public long CompletionUntil {get;private set;}
+    public const int CompletionMs=1500;
     public BreakType Reminder {get;private set;}
     long breakUntil;
     public const int ChatDuration=5000;
@@ -181,11 +186,13 @@ internal sealed class Logic
     public ChatNotice? Message=>messages.FirstOrDefault();
     public IReadOnlySet<ChatApp> Pending=>pending;
     public bool HasChats=>messages.Count>0||pending.Count>0;
-    public bool Alerts=>messages.Count>0||Status!=null||TaskDone!=null||Reminder!=BreakType.None;
+    public bool Alerts=>messages.Count>0||Status!=null||TaskDone!=null||TimerDone!=null||Reminder!=BreakType.None;
     public void ClearChats(){messages.Clear();pending.Clear();pausedAt=null;}
-    public void Clear(){ClearChats();Status=TaskDone=null;Reminder=BreakType.None;}
+    public void Clear(){ClearChats();Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=0;}
     public long NextExpiry(){
         var next=Math.Min(Status?.Until??long.MaxValue,TaskDone?.Until??long.MaxValue);
+        if(TimerDone!=null)next=Math.Min(next,TimerDone.Until);
+        if(CompletionUntil!=0)next=Math.Min(next,CompletionUntil);
         if(Reminder!=BreakType.None)next=Math.Min(next,breakUntil);
         if(!Paused)foreach(var c in messages)next=Math.Min(next,c.Until);
         return next;
@@ -231,6 +238,12 @@ internal sealed class Logic
         Expire(now);
         if(channel==0)Chat(title,body,now);
         else if(channel==1)Status=new(title,body,now+2000);
+        else if(channel==3)TimerDone=new(title,body,now+4000);
+        else if(channel==4){
+            TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
+            CompletionUntil=now+CompletionMs;
+        }
+        else if(channel==5)Status=new(title,body,now+4000);
         else TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
     }
     public bool Expire(long now){
@@ -241,6 +254,8 @@ internal sealed class Logic
             messages.RemoveAt(i);dirty=true;
         }
         if(Status?.Until<=now){Status=null;dirty=true;}
+        if(TimerDone?.Until<=now){TimerDone=null;dirty=true;}
+        if(CompletionUntil>0&&CompletionUntil<=now){CompletionUntil=0;dirty=true;}
         if(TaskDone?.Until<=now){TaskDone=null;dirty=true;}
         if(Reminder!=BreakType.None&&breakUntil<=now){Reminder=BreakType.None;dirty=true;}
         return dirty;

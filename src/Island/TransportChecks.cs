@@ -18,6 +18,7 @@ internal partial class Notch
         void Check(bool value,string msg){if(!value)throw new InvalidOperationException(msg);log("OK "+msg);}
         await Task.Delay(450);
         var peers=members.ToArray();
+        CheckAppShortcuts(work,song,log);
         foreach(var n in peers){
             log($"dpi={GetDpiForWindow(n.handle)}");
             var actions=new List<string>();
@@ -30,7 +31,7 @@ internal partial class Notch
                 n.UpdateLayout();
                 return e.Handled;
             }
-            IEnumerable<Button> Keys()=>Tree(n.page).OfType<Button>();
+            IEnumerable<Button> Keys()=>Tree(n.page).OfType<Button>().Where(b=>b.Tag is not "AppShortcut");
             Button Key(string label)=>Keys().Single(b=>AutomationProperties.GetName(b)==label);
             void Press(string name)=>Key(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             bool Has(string text)=>Tree(n.page).OfType<TextBlock>().Any(t=>t.Text.Contains(text));

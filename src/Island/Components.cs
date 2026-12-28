@@ -75,7 +75,7 @@ internal partial class Notch
         }
         return new Viewbox{Child=c,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};
     }
-    static FrameworkElement Cover(MediaInfo? m,double size)
+    FrameworkElement Cover(MediaInfo? m,double size,bool shortcut=true)
     {
         var b=new Border {Height=size,Width=size,CornerRadius=new(Math.Max(4,size*.21)),ClipToBounds=true,VerticalAlignment=VerticalAlignment.Center};
         if(m?.Cover!=null)b.Background=new ImageBrush(m.Cover){Stretch=Stretch.UniformToFill};
@@ -83,7 +83,10 @@ internal partial class Notch
             b.Background=new LinearGradientBrush(Color.FromRgb(252,181,136),Color.FromRgb(105,66,116),65);
             b.Child=Center(Icon("\uEC4F",size*.5));
         }
-        return b;
+        // A paused track's full-width button has its own in-island navigation.
+        if(!shortcut||m==null)return b;
+        string source=m.SourceAppId;
+        return Shortcut(b,size,"打开播放应用",source);
     }
     FrameworkElement Wave(bool play=true)
     {
@@ -113,13 +116,14 @@ internal partial class Notch
         mark.Freeze();
         return mark;
     }
-    static Image ChatGptIcon()
+    FrameworkElement ChatGptIcon()
     {
         var logo=new Image{Source=ChatGptMark,Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center,
             SnapsToDevicePixels=true,IsHitTestVisible=false};
         RenderOptions.SetBitmapScalingMode(logo,BitmapScalingMode.HighQuality);
         AutomationProperties.SetName(logo,"ChatGPT");
-        return logo;
+        BindBreathing(logo);
+        return Shortcut(logo,16,"打开 ChatGPT",null);
     }
     static FrameworkElement TaskProgress()
     {

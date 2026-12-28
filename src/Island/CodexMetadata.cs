@@ -59,14 +59,19 @@ internal static class CodexMetadata
               h.started_at, h.completed_at,
               h.error_json IS NULL AND a.item_type='agentMessage' AND
                 json_extract(a.item_json,'$.phase')='final_answer',
-              CASE WHEN h.status='inProgress' THEN (
-                SELECT CASE WHEN last.item_type='agentMessage'
-                    THEN coalesce(json_array_length(last.item_json,'$.questions'),0)>0 ELSE 0 END
+              -- An async question can be followed by progress updates. Read the
+              -- newest input marker for this turn without returning any text.
+              CASE WHEN h.error_json IS NOT NULL THEN 0 WHEN h.status='inProgress' THEN (
+                SELECT last.item_type='agentMessage'
                 FROM hist.thread_items last
                 WHERE last.thread_id=r.id AND last.turn_id=h.turn_id
-                  AND last.item_type IN ('agentMessage','userMessage')
+                  AND CASE last.item_type
+                    WHEN 'userMessage' THEN 1
+                    WHEN 'agentMessage' THEN coalesce(json_array_length(last.item_json,'$.questions'),0)>0
+                    ELSE 0 END
                 ORDER BY last.rollout_ordinal DESC LIMIT 1
-              ) ELSE coalesce(json_array_length(a.item_json,'$.questions'),0)>0 END,
+              ) WHEN h.status='completed' AND a.item_type='agentMessage'
+                THEN coalesce(json_array_length(a.item_json,'$.questions'),0)>0 ELSE 0 END,
               CASE WHEN h.status='completed' THEN EXISTS (
                 SELECT 1 FROM hist.thread_items it WHERE it.thread_id=r.id AND it.turn_id=h.turn_id
                   AND it.item_type IN ('commandExecution','fileChange','mcpToolCall','imageGeneration',

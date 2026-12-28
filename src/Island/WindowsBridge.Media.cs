@@ -12,7 +12,11 @@ namespace Island;
 
 internal sealed record MediaInfo(string Title, string Artist, bool Playing,
     TimeSpan Position, TimeSpan Duration, bool CanToggle, bool CanNext,
-    bool CanPrevious, ImageSource? Cover);
+    bool CanPrevious, ImageSource? Cover)
+{
+    // Preserve the media application's ID even when only the track position changes.
+    public string SourceAppId { get; init; } = "";
+}
 
 internal sealed partial class WindowsBridge
 {
@@ -21,6 +25,12 @@ internal sealed partial class WindowsBridge
     int _propertiesChanged;
     MediaInfo? _previousMusic;
     bool _musicInitialized;
+
+    internal bool HasMediaSource(string id)
+    {
+        try { return !_closed && id.Length != 0 && _selected?.SourceAppUserModelId == id; }
+        catch { return false; }
+    }
 
     public async Task ControlAsync(string action)
     {
@@ -176,7 +186,7 @@ internal sealed partial class WindowsBridge
                     var fallback = IsQQMusic(id) ? "QQ 音乐" : "音乐";
                     Publish(new MediaInfo(title.Length == 0 ? fallback : title,
                         artist, playing, position, duration, toggle,
-                        controls.IsNextEnabled, controls.IsPreviousEnabled, cover));
+                        controls.IsNextEnabled, controls.IsPreviousEnabled, cover) { SourceAppId = id });
 
                     // Timeline refresh is only needed for a playing session. An event
                     // from the player or a control button wakes this loop sooner.

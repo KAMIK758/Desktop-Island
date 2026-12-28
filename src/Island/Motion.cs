@@ -11,17 +11,25 @@ internal partial class Notch
     readonly Grid frame=new(){Background=Ink};
     readonly TranslateTransform lift=new();
     readonly UnreadLight glint=new();
+    static readonly SolidColorBrush Amber=B("#FFA14C"),Coral=B("#FF7970");
     long previewLightUntil;
     bool PreviewingLight=>leader.previewLightUntil>Now;
     LightKind CurrentLight(){
         if(shape==Shape.Hidden)return LightKind.Off;
         if(PreviewingLight)return LightKind.Notification;
         if(logic.Quiet)return LightKind.Off;
-        if(logic.Pending.Count>0||agent.Working&&logic.Alerts)return LightKind.Notification;
+        if(logic.HasChats)return LightKind.Notification;
+        if(logic.TimerDone!=null)return LightKind.Timer;
+        if(logic.Reminder!=BreakType.None)return LightKind.Wellness;
+        if(logic.CompletionUntil>Now)return LightKind.Completed;
+        if(agent.NeedsInput)return LightKind.Waiting;
         return agent.Working?LightKind.Codex:LightKind.Off;
     }
     void SyncLight(bool transition=false){
-        glint.Configure(CurrentLight(),shape==Shape.Panel||prefs.Floating,prefs.LightLevel,Animate,Shoulder,transition);
+        var kind=CurrentLight();
+        glint.Configure(kind,shape==Shape.Panel||prefs.Floating,prefs.LightLevel,Animate,Shoulder,transition,
+            kind==LightKind.Completed?logic.CompletionUntil:0);
+        if(!agent.Working||shape==Shape.Hidden||logic.Quiet)StopBreathing();
     }
     void PreviewLight(){
         leader.previewLightUntil=Now+6000;
@@ -40,14 +48,16 @@ internal partial class Notch
         "Phase",typeof(double),typeof(Notch),new PropertyMetadata(1d,(d,e)=>((Notch)d).PaintOutline((double)e.NewValue)));
     void SetupMotion(){
         Content=surface;surface.Children.Add(edgeBridge);surface.Children.Add(frame);
-        frame.Clip=Geometry.Empty;frame.Children.Add(shell);
+        frame.Clip=Geometry.Empty;frame.Children.Add(outgoing);frame.Children.Add(shell);
+        outgoing.RenderTransform=lift;
         shell.RenderTransform=lift;
         shell.Children.Add(glint);
     }
     void PaintOutline(double f)
     {
-        double L(double a,double b)=>a+(b-a)*f;
-        var value=currentOutline=new(L(start.Width,end.Width),L(start.Height,end.Height),L(start.Round,end.Round),L(start.Visible,end.Visible));
+        double L(double a,double b)=>a+(b-a)*Math.Clamp(f,0,1);
+        double Size(double a,double b)=>L(a,b)+Math.Clamp((b-a)*Math.Max(0,f-1),-Math.Min(3,b*.09),4);
+        var value=currentOutline=f==1?end:new(Math.Min(Width,Size(start.Width,end.Width)),Math.Min(Height-CapsuleGap,Size(start.Height,end.Height)),L(start.Round,end.Round),L(start.Visible,end.Visible));
         double h=value.Height,u=value.Round;
         double y=CapsuleGap*u;
         lift.Y=y;
@@ -79,6 +89,7 @@ internal partial class Notch
         double h=hidden?0:Math.Ceiling(height);
         var next=new Outline(w,h,capsule?1:0,hidden?0:1);
         UpdateEdge(w);
+        leader.UpdateMaintenanceRate();
         SyncLight(motion&&end!=next);
         if(next==end&&motion)return;
         var from=currentOutline;
@@ -97,19 +108,23 @@ internal partial class Notch
             if(hidden)page.Child=null;
             return;
         }
-        var ms=hidden?125:from.Visible<.95?175:h>from.Height?240:180;
-        var motionCurve=new QuarticEase{EasingMode=EasingMode.EaseOut};
+        bool spring=!hidden&&from.Visible>=.99&&Math.Abs(h-from.Height)>21;
+        var ms=hidden?125:from.Visible<.95?175:spring?(h>from.Height?260:205):205;
         PaintOutline(0);
-        var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){EasingFunction=motionCurve,FillBehavior=FillBehavior.Stop};
+        var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){
+            EasingFunction=spring?new BackEase{Amplitude=.80,EasingMode=EasingMode.EaseOut}:new CubicEase{EasingMode=EasingMode.EaseOut},
+            FillBehavior=FillBehavior.Stop};
         phase.Completed+=(_,_)=>{
             if(id!=motionId||closing)return;
+            start=end;
+            BeginAnimation(PhaseProperty,null);
             PaintOutline(1);
             if(hidden){frame.Visibility=Visibility.Collapsed;page.Child=null;}
         };
         BeginAnimation(PhaseProperty,phase);
-        if(!hidden&&Math.Abs(from.Height-h)>16)
+        if(!hidden&&outgoing.Child==null&&Math.Abs(from.Height-h)>16)
             content.BeginAnimation(OpacityProperty,new DoubleAnimation(.25,1,TimeSpan.FromMilliseconds(ms*.8)){
-                EasingFunction=motionCurve,FillBehavior=FillBehavior.Stop});
+                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
     }
     readonly DispatcherTimer desktopRefresh=new(){Interval=TimeSpan.FromMilliseconds(32)};
     nint foregroundHook,locationHook,minimizeHook;

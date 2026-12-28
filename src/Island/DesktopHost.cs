@@ -82,8 +82,8 @@ internal partial class Notch : Window
         bridge.MusicChanged+=m=>Each(n=>n.Music(m));
         bridge.Message+=ReceiveMessage;
         bridge.SystemNotice+=s=>Notify(s,"",1);
-        codex.Changed+=s=>Ui(()=>Each(n=>n.Agent(s)));
-        codex.Completed+=s=>Ui(()=>Notify("Codex 任务完成",s,2));
+        codex.Changed+=s=>Ui(()=>ApplyCodex(s));
+        codex.Completed+=s=>Ui(()=>Notify("Codex 任务完成",s,4));
         codex.Replied+=s=>Ui(()=>Notify("Codex 已回复",s,2));
         if(!test){SyncDisplays(true);Each(n=>n.PollDesktop());SetupFallback();}
         Draw(false);
@@ -101,6 +101,8 @@ internal partial class Notch : Window
     {
         closing=true;
         edgeWatch.Stop();
+        StopContentFade();
+        StopBreathing();
         glint.Stop();
         tick.Stop(); hover.Stop(); expiry.Stop();
         if(leader!=this){leader.members.Remove(this);leader.SyncMessagePause();leader.UpdateEdgeWatch();return;}

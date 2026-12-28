@@ -1,0 +1,89 @@
+using System.Windows;
+using System.Windows.Media;
+
+namespace Island;
+internal partial class Notch
+{
+    async Task CheckEffects(CodexState work,MediaInfo song,Action<string> log){
+        void Assert(bool ok,string what){if(!ok)throw new Exception(what);log("OK "+what);}
+        void Redraw()=>Each(n=>{n.Draw(false);n.UpdateLayout();});
+        bool Every(Func<Notch,bool> test)=>members.All(test);
+        bool ColorIs(LightKind k)=>Every(n=>n.glint.Kind==k);
+        var idle=work with{Status="暂无任务",Titles=[]};
+        var waiting=work with{Status=CodexState.InputStatus};
+        logic.Clear();prefs.Floating=true;
+        Each(n=>{n.desktop=Desktop.Normal;n.peek=false;n.opened=false;n.Music(null);});
+        ApplyCodex(work);Redraw();
+        await Task.Delay(130);
+        Assert(ColorIs(LightKind.Codex)&&Every(n=>(n.breathingLogo?.HasAnimatedProperties==true)==Animate),"Work enables breathing on visible icons");
+        if(Animate){
+            var alpha=breathingLogo!.Opacity;
+            await Task.Delay(530);
+            Assert(Math.Abs(breathingLogo!.Opacity-alpha)>.03&&breathingLogo.Opacity>=.67,"Breathing cycle varies gently");
+        }
+        ApplyCodex(waiting);Redraw();
+        Assert(ColorIs(LightKind.Waiting)&&logic.Status?.Title==WaitTitle&&Every(n=>n.breathingLogo==null),"Input request switches to orange and stops breathing");
+        var reminder=logic.Status;
+        ApplyCodex(waiting with{Quota="剩余 80%"});
+        Assert(ReferenceEquals(reminder,logic.Status),"Quota change never repeats input prompt");
+        logic.Expire(Now+4100);Redraw();
+        Assert(ColorIs(LightKind.Waiting)&&shape==Shape.Compact,"Orange remains after prompt timeout");
+        var hues=new HashSet<Color>{glint.HueColor};
+        logic.Remind(BreakType.Stretch,Now);Redraw();hues.Add(glint.HueColor);
+        Assert(ColorIs(LightKind.Wellness),"Stretch warm yellow");
+        logic.DismissBreak(BreakType.Stretch);logic.Remind(BreakType.Water,Now);Redraw();
+        Assert(ColorIs(LightKind.Wellness),"Water warm yellow");
+        Notify("倒计时结束","",3);Redraw();hues.Add(glint.HueColor);
+        Assert(ColorIs(LightKind.Timer),"Countdown coral above reminders");
+        logic.Chat("QQ · 测试","测试",Now);Redraw();hues.Add(glint.HueColor);
+        Assert(ColorIs(LightKind.Notification),"Chat green overrides countdown and waiting");
+        logic.Clear();ApplyCodex(work);Redraw();hues.Add(glint.HueColor);
+        ApplyCodex(idle);Notify("Codex 已回复","普通回复",2);Redraw();
+        Assert(ColorIs(LightKind.Off),"Ordinary answer never claims completion");
+        logic.Clear();
+        Notify("Codex 任务完成","测试",4);Redraw();hues.Add(glint.HueColor);
+        Assert(ColorIs(LightKind.Completed)&&Every(n=>!n.glint.Moving)&&hues.Count==6,"Six distinct hues and static completion path");
+        if(Animate){
+            int peaks=0;bool bright=false;
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while(watch.ElapsedMilliseconds<1590){
+                bool lit=glint.Opacity>.58;
+                if(lit&&!bright)peaks++;
+                bright=lit;
+                await Task.Delay(22);
+            }
+            Assert(peaks==2&&!bright,"Completion flashes exactly twice, peaks="+peaks);
+        }
+        logic.Expire(Now+1600);Redraw();
+        Assert(ColorIs(LightKind.Off)&&logic.TaskDone!=null,"Only the completion card remains after two pulses");
+        logic.Clear();Redraw();
+        ApplyCodex(waiting);ApplyCodex(work);Redraw();
+        Assert(logic.Status==null&&ColorIs(LightKind.Codex),"Reply immediately dismisses stale input prompt");
+        Each(n=>n.Music(song));Redraw();
+        Assert(Every(n=>n.breathingLogo==null)&&ColorIs(LightKind.Codex),"Music keeps task light without hidden breathing");
+        ApplyCodex(waiting);logic.Expire(Now+5000);Redraw();
+        Assert(ColorIs(LightKind.Waiting)&&mode==Mode.Music,"Waiting remains visible over music");
+        Mute();Redraw();Assert(ColorIs(LightKind.Off)&&Every(n=>!n.glint.Moving),"Do not disturb clears waiting effect");
+        Mute();ApplyCodex(idle);
+        Each(n=>n.Music(null));Redraw();
+        if(Animate){
+            ApplyCodex(idle with {Running=false});
+            Assert(Every(n=>n.outgoing.Child!=null&&!n.outgoing.IsHitTestVisible),"Codex to weather has a non-interactive fade layer");
+            await Task.Delay(55);
+            Assert(outgoing.Opacity<1&&page.Opacity<1,"Old and new text have separate opacity curves");
+            Each(n=>n.Music(song));
+            await Task.Delay(290);
+            Assert(Every(n=>n.outgoing.Child==null&&n.page.Opacity==1&&n.currentOutline==n.end),"Interrupted switch releases layers and settles");
+            Each(n=>n.Music(null));Redraw();
+            bool over=false;
+            Open(View.Home);
+            for(int i=0;i<24;i++){await Task.Delay(14);over|=currentOutline.Height>end.Height+.05;}
+            Assert(over&&currentOutline==end,"Small overshoot settles to exact home size");
+            bool under=false;Collapse();
+            for(int i=0;i<22;i++){await Task.Delay(14);under|=currentOutline.Height<end.Height-.05;}
+            Assert(under&&currentOutline==end,"Collapse rebounds and settles");
+        }
+        ApplyCodex(idle);Redraw();
+        Assert(Every(n=>!n.glint.Moving&&n.breathingLogo==null&&n.outgoing.Child==null&&!n.page.HasAnimatedProperties),"Idle has no breathing, crossfade, or sweep");
+    }
+}

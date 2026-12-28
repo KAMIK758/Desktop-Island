@@ -205,14 +205,19 @@ static partial class Integration
             var assembly=Assembly.LoadFrom(binary);
             if(checkTray)return VerifyTray(assembly);
             bool pointer=args.Length==2&&args[1]=="--pointer";
+            bool still=args.Length==2&&args[1]=="--still";
             bool drops=args.Length==2&&args[1]=="--drop-probe";
+            bool hourly=args.Length==2&&args[1]=="--hourly";
+            bool shortcuts=args.Length==2&&args[1] is "--lookup" or "--activate-running";
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(pointer||drops)Call(win,"PrepareDisplayCheck");
+            if(pointer||drops||still||hourly)Call(win,"PrepareDisplayCheck");
             win.Loaded+=async(_,_)=>{
                 try {
-                    if(drops)await DropProbe(win);else if(pointer)await PointerProbe(win);else await Test(win,assembly);
+                    if(shortcuts)await ShortcutProbe(win,assembly,args[1]=="--activate-running");
+                    else if(hourly)await HourlyProbe(win,assembly);
+                    else if(still)await StillProbe(win);else if(drops)await DropProbe(win);else if(pointer)await PointerProbe(win);else await Test(win,assembly);
                     Log("PASS");app.Shutdown(0);
                 }catch(Exception ex){Log(ex.ToString());app.Shutdown(1);}
             };
@@ -295,7 +300,7 @@ static partial class Integration
             prefs.GetType().GetProperty("Place")!.SetValue(prefs,city);
             prefs.GetType().GetProperty("Cached")!.SetValue(prefs,New("Reading",city,DateTimeOffset.Now,2,18,true));
         }
-        Weather(place);
+        Weather(place);Call(win,"InstallHourlyFixture");
         Go("Home");Image(win,shell,"forecast");
         await (Task)Call(win,"LoadApps")!;
         Call(win,"Collapse");
@@ -434,6 +439,28 @@ static partial class Integration
         Call(win,"Collapse");Image(win,shell,"capsule");
         await CaptureLight("codex-working",1110);
         await CaptureLoop("codex-loop",true);
+        var events=Get(win,"logic");
+        var waiting=New("CodexState",true,"本周剩余 72%","","等待你操作",new[]{"确认表格的导出格式"},true);
+        Call(win,"ApplyCodex",waiting);
+        await CaptureLight("codex-request",650);
+        Call(events,"Expire",Environment.TickCount64+5000);
+        await CaptureLight("codex-wait",850);
+        Put("agent",idle);
+        Call(win,"Notify","Codex 任务完成","装配图整理完毕",4);
+        await CaptureLight("codex-finished",310);
+        Call(events,"Clear");
+        Call(win,"Notify","倒计时结束","",3);
+        await CaptureLight("timer-alert",890);
+        Call(events,"Clear");
+        Call(events,"Remind",Enum.Parse(assembly.GetType("Island.BreakType")!,"Water"),Environment.TickCount64);
+        await CaptureLight("water-alert",890);
+        Call(events,"Clear");
+        Put("agent",sample);
+        Put("peek",true);Draw();win.UpdateLayout();
+        Call(win,"SetHourlyHover",true);
+        CheckView("hourly-peek","Peek",false);
+        Yes(Children(shell).OfType<TextBlock>().Any(t=>t.Text=="75%"),"Four-hour preview is visible with task");
+        Call(win,"SetHourlyHover",false);
         Pair("capsule-codex");
         Call(win,"Collapse");
         var key=win.GetType().GetNestedType("WindowKey",BindingFlags.NonPublic)!;
@@ -463,7 +490,7 @@ static partial class Integration
         Weather(New("Place","新疆维吾尔自治区 · 巴音郭楞蒙古自治州 · 库尔勒市",41.7,86.1,false));
         Put("agent",Tasks("整理装配图纸与明细表，逐一核对零部件编号、材料和装配尺寸并导出打印版"));
         Pair("long");
-        Weather(place);Put("agent",sample);
+        Weather(place);Call(win,"InstallHourlyFixture");Put("agent",sample);
         Put("media",song);
         Pair("music",true);
         Call(win,"Collapse");
@@ -476,7 +503,7 @@ static partial class Integration
         }
         Wheel(-120);await Task.Delay(390);
         Image(win,shell,"hover-player");
-        Yes(Get(win,"hoverView").ToString()=="Player"&&Children(shell).OfType<Button>().Count()==3,"Hover player has exactly three controls");
+        Yes(Get(win,"hoverView").ToString()=="Player"&&Children(shell).OfType<Button>().Count(b=>b.Tag is not "AppShortcut")==3,"Hover player has exactly three controls");
         Wheel(120);await Task.Delay(360);Image(win,shell,"favorites-empty");
         var launch=(List<string>)prefs.GetType().GetProperty("Launch")!.GetValue(prefs)!;
         var dirSystem=Environment.SystemDirectory;

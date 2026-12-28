@@ -6,7 +6,7 @@ using System.Windows.Media.Animation;
 
 namespace Island;
 
-internal enum LightKind { Off, Notification, Codex }
+internal enum LightKind { Off, Notification, Codex, Waiting, Completed, Timer, Wellness }
 
 // A fixed, inset path is redrawn only when its geometry changes. Each pen advances
 // along this same contour. No screenshot, layout timer or per-frame path building.
@@ -14,6 +14,28 @@ internal sealed class UnreadLight : FrameworkElement
 {
     readonly MatrixTransform focalPoint=new();
     bool capsule,animate;
+    long pulseId;
+    static Color Hue(LightKind kind)=>kind switch {
+        LightKind.Codex=>Color.FromRgb(164,135,255),
+        LightKind.Waiting=>Color.FromRgb(255,137,42),
+        LightKind.Completed=>Color.FromRgb(87,195,255),
+        LightKind.Timer=>Color.FromRgb(255,94,89),
+        LightKind.Wellness=>Color.FromRgb(255,208,72),
+        _=>Color.FromRgb(64,228,192)
+    };
+    public Color HueColor=>Hue(Kind);
+    internal static DoubleAnimationUsingKeyFrames Pulses(){
+        var frames=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromMilliseconds(Logic.CompletionMs),FillBehavior=FillBehavior.Stop};
+        void Key(int ms,double alpha)=>frames.KeyFrames.Add(new LinearDoubleKeyFrame(alpha,TimeSpan.FromMilliseconds(ms)));
+        Key(0,0);
+        for(int pulse=0;pulse<2;pulse++){
+            int start=130+pulse*635;
+            Key(start,0);Key(start+125,1);Key(start+230,1);Key(start+555,0);
+        }
+        Key(Logic.CompletionMs,0);
+        Timeline.SetDesiredFrameRate(frames,30);
+        return frames;
+    }
     int level;
     double shoulder;
     public LightKind Kind {get;private set;}
@@ -32,10 +54,11 @@ internal sealed class UnreadLight : FrameworkElement
     }
     protected override AutomationPeer OnCreateAutomationPeer()=>new FrameworkElementAutomationPeer(this);
     public void Stop(){
-        focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
+        if(focalPoint.HasAnimatedProperties)focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
-    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition){
-        bool colorChanged=Kind!=kind;
+    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0){
+        bool colorChanged=Kind!=kind||pulseId!=eventId;
+        pulseId=eventId;
         Kind=kind;
         if(kind==LightKind.Off){
             if(Visibility!=Visibility.Collapsed){
@@ -48,10 +71,26 @@ internal sealed class UnreadLight : FrameworkElement
         bool changed=colorChanged||Visibility!=Visibility.Visible||capsule!=round||level!=intensity||animate!=moving||shoulder!=inset;
         capsule=round;level=intensity;animate=moving;shoulder=inset;
         if(changed){
-            AutomationProperties.SetName(this,(capsule?"胶囊跑马灯":"瀑布跑马灯")+(kind==LightKind.Codex?" · Codex 工作中":""));
+            var name=kind switch{
+                LightKind.Codex=>"Codex 工作中",LightKind.Waiting=>"Codex 等待你操作",
+                LightKind.Completed=>"Codex 任务完成",LightKind.Timer=>"倒计时结束",
+                LightKind.Wellness=>"日常提醒",_=>"消息提醒"
+            };
+            AutomationProperties.SetName(this,(capsule?"胶囊跑马灯 · ":"瀑布跑马灯 · ")+name);
             Visibility=Visibility.Visible;
             InvalidateVisual();
         }
+        if(kind==LightKind.Completed){
+            // WPF applies new animation clocks on its next tick. Keep the
+            // underlying value dark both before the first tick and after flash 2.
+            if(colorChanged||!animate){
+                BeginAnimation(OpacityProperty,null);
+                Opacity=animate?0:1;
+                if(animate)BeginAnimation(OpacityProperty,Pulses());
+            }
+            return;
+        }
+        if(colorChanged)Opacity=1;
         if(!animate)BeginAnimation(OpacityProperty,null);
         else if(transition||changed){
             // Delay the light until the clipping mask is near its final size.
@@ -119,9 +158,21 @@ internal sealed class UnreadLight : FrameworkElement
         var path=Track(w,h,shoulder,inset,capsule);
         double length=PathLength=Length(path);
         if(length<8)return;
+        double strength=level switch{0=>.58,2=>1.35,_=>1};
+        if(Kind==LightKind.Completed){
+            // An exact pair of soft pulses around the full outline, no moving sweep.
+            var sky=HueColor;
+            void Glow(double width,double opacity){
+                var pen=new Pen(new SolidColorBrush(Color.FromArgb((byte)Math.Min(255,opacity*strength),sky.R,sky.G,sky.B)),width);
+                pen.Freeze();
+                dc.DrawGeometry(null,pen,path);
+            }
+            if(!slim)Glow(CoreWidth+5,46);
+            Glow(CoreWidth,245);
+            return;
+        }
         // A single moving transform drives the core and two feathered halos. A
         // narrow transverse radius prevents a second streak on the opposite edge.
-        double strength=level switch{0=>.58,2=>1.35,_=>1};
         double reach=slim?19:Math.Clamp(length*(capsule?.17:.27),36,level==2?92:74);
         double across=slim?Math.Max(1.6,h*.57):Math.Min(32,h*.68);
         double seconds=capsule?Math.Clamp(length/128,3,7.2):Math.Clamp(length/120,1.85,4.2);
@@ -141,7 +192,8 @@ internal sealed class UnreadLight : FrameworkElement
         Color Tint(double alpha,int r,int g,int b)=>Color.FromArgb((byte)Math.Clamp(Math.Round(alpha*strength),0,255),
             (byte)r,(byte)g,(byte)b);
         bool coding=Kind==LightKind.Codex;
-        var outline=new Pen(new SolidColorBrush(coding?Tint(slim?38:45,164,135,255):Tint(slim?38:45,105,212,208)),slim?.9:1.1);
+        var color=HueColor;
+        var outline=new Pen(new SolidColorBrush(Tint(slim?38:45,color.R,color.G,color.B)),slim?.9:1.1);
         outline.Freeze();
         dc.DrawGeometry(null,outline,path);
         void Band(double width,double power,double radius){
@@ -149,10 +201,16 @@ internal sealed class UnreadLight : FrameworkElement
                 new(Tint(245*power,233,219,255),0),new(Tint(225*power,194,157,255),.20),
                 new(Tint(185*power,151,105,255),.42),new(Tint(112*power,116,105,249),.64),
                 new(Tint(41*power,86,126,252),.83),new(Tint(0,77,143,248),1)
-            }:new GradientStopCollection {
+            }:Kind==LightKind.Notification?new GradientStopCollection {
                 new(Tint(245*power,174,255,237),0),new(Tint(225*power,90,246,214),.20),
                 new(Tint(185*power,46,220,212),.42),new(Tint(112*power,48,198,227),.64),
                 new(Tint(41*power,77,174,237),.83),new(Tint(0,80,160,250),1)
+            }:new GradientStopCollection{
+                new(Tint(248*power,255,(255+color.G)/2,(255+color.B)/2),0),
+                new(Tint(240*power,255,color.G,color.B),.23),
+                new(Tint(185*power,255,color.G,color.B),.46),
+                new(Tint(95*power,253,color.G*9/10,color.B),.68),
+                new(Tint(0,255,color.G,color.B),1)
             };
             stops.Freeze();
             var paint=new RadialGradientBrush(stops){MappingMode=BrushMappingMode.Absolute,

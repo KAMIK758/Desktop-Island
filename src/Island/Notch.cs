@@ -82,12 +82,14 @@ internal partial class Notch
         if(closing)return;
         var prev=shape;
         shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
+        PrepareContentFade(prev,motion);
         if(shape!=Shape.Peek){HideChoiceFeedback();ResetPreview();}
         double pad=(prefs.Floating||shape==Shape.Panel)&&shape is not (Shape.Bar or Shape.Hidden)?2:0;
         content.Margin=new Thickness(0,pad,0,pad);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
         bool reuse=alertsOnly&&prev==Shape.Panel&&shape==Shape.Panel&&pendingMask==PendingMask;
         pendingMask=PendingMask;
+        if(!reuse)ResetHourlyView();
         if(shape==Shape.Hidden){
             // Keep the existing compact content while it recedes, without retaining alerts.
             notices.Child=null;
@@ -95,6 +97,7 @@ internal partial class Notch
             Resize(70,5,motion);return;
         }
         if(!reuse){
+            StopBreathing();
             progressFill=null;positionText=null;timeText=null;taskRows=null;taskDetails=null;
             page.Child=shape switch {
                 Shape.Panel=>Panel(),Shape.Peek=>Preview(),Shape.Compact=>Compact(),_=>null
@@ -114,6 +117,7 @@ internal partial class Notch
         var crowded=show&&logic.Message!=null;
         if(taskRows!=null)taskRows.MaxHeight=crowded?78:126;
         if(taskDetails!=null)taskDetails.MaxHeight=crowded?57:76;
+        FitHourlyView(show);
         page.Child?.Measure(free);
         var main=page.Child?.DesiredSize??default;
         notices.Child=show?Scroll(NoticeList(),Math.Max(60,Height-20-main.Height-pad*2)):null;
@@ -159,8 +163,17 @@ internal partial class Notch
     void Music(MediaInfo? m)
     {
         var old=media;media=m;mediaAt=Now;
-        if(m!=null&&old!=null&&old.Title==m.Title&&old.Artist==m.Artist&&old.Duration==m.Duration&&old.Playing==m.Playing&&old.CanToggle==m.CanToggle&&old.CanNext==m.CanNext&&old.CanPrevious==m.CanPrevious&&old.Cover==m.Cover){UpdateProgress();return;}
+        if(m!=null&&old!=null&&old.Title==m.Title&&old.Artist==m.Artist&&old.Duration==m.Duration&&old.Playing==m.Playing&&old.CanToggle==m.CanToggle&&old.CanNext==m.CanNext&&old.CanPrevious==m.CanPrevious&&old.Cover==m.Cover&&old.SourceAppId==m.SourceAppId){UpdateProgress();return;}
         if(!previewApps&&(!opened||view is View.Home or View.Player or View.Tools))Draw();
+    }
+    const string WaitTitle="Codex 等待你操作";
+    void ApplyCodex(CodexState next){
+        bool prompt=next.NeedsInput&&(!agent.NeedsInput||agent.Titles[0]!=next.Titles[0]);
+        bool clear=!next.NeedsInput&&logic.Status?.Title==WaitTitle;
+        if(clear)logic.Status=null;
+        Each(n=>n.Agent(next));
+        if(prompt)Notify(WaitTitle,"",5);
+        else if(clear){Each(n=>n.Draw(true,true));Schedule();}
     }
     void Agent(CodexState s)
     {
@@ -180,16 +193,26 @@ internal partial class Notch
         RefreshGreeting(DateTime.Now);
         if(timer.Elapsed(DateTimeOffset.Now)){
             Each(n=>{if(n.opened&&n.view==View.Tools)n.Draw();});
-            Notify("倒计时结束","",2);
+            Notify("倒计时结束","",3);
         }
         Each(n=>{
             if(!test)n.PollDesktop();else _=n.Detect();
             if(n.timeText!=null)n.timeText.Text=timer.Display(DateTimeOffset.Now);
             if(n.opened&&n.view==View.Messages)n.RefreshMessageStatus();
-            n.UpdateProgress();
+            if(n.media?.Playing==true&&n.shape!=Shape.Hidden)n.UpdateProgress();
+            n.TickHourlyView();
         });
+        UpdateMaintenanceRate();
         if(prefs.Place!=null&&DateTimeOffset.Now>=nextRefresh&&!weatherBusy)_=RefreshWeather();
         if(prefs.Cached!=null&&Current==null){prefs.Cached=null;Save();WeatherChanged();}
+    }
+    void UpdateMaintenanceRate(){
+        if(leader!=this||!tick.IsEnabled)return;
+        // Foreground, maximize and minimize events remain push-driven.
+        bool fast=timer.End.HasValue||PreviewingLight||logic.Alerts||
+            members.Any(n=>n.opened||n.peek||n.moving||n.dragging||n.receivingDrop);
+        var interval=TimeSpan.FromMilliseconds(fast?400:1250);
+        if(tick.Interval!=interval)tick.Interval=interval;
     }
     void UpdateProgress()
     {
@@ -249,7 +272,7 @@ internal partial class Notch
         if(mode==Mode.Music)
             row=Row(Cover(media,23),Space(11),Text(media!.Title,13.5,White,true,180),Space(14),Wave());
         else if(mode==Mode.Codex){
-            var task=ShowGreeting?leader.greeting:TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
+            var task=ShowGreeting?leader.greeting:(agent.NeedsInput?"等你操作 · ":"")+TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
             row=Row(ChatGptIcon(),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
               CompactDivider(),Text(Quota,12.5,Mint,true,156));
         }else{
@@ -280,9 +303,16 @@ internal partial class Notch
             bool reply=t.Title.EndsWith("已回复")||t.Title==TipTitle;
             p.Children.Add(Row(Icon(reply?"\uE8F2":"\uE73E",16,Mint),Space(9),Text(t.Title+(t.Count>1?$" ×{t.Count}":""),13,Mint,true),Space(10),Text(t.Body,13,White,false,p.Width-153)));
         }
+        if(logic.TimerDone!=null){
+            LineBreak();
+            p.Children.Add(Row(Icon("\uE916",17,Coral),Space(10),Text("倒计时结束",13,Coral,true)));
+        }
         if(logic.Status is {} s){
             LineBreak();
-            p.Children.Add(Row(Icon(s.Title.Contains("静音")?"\uE74F":"\uE945",17,Mint),Space(10),Text(s.Title,13,White,true,p.Width-29)));
+            if(s.Title==WaitTitle){
+                var hint=Row(Icon("\uE8BD",16,Amber),Space(10),Text(WaitTitle,13,Amber,true),Space(18),Text("打开 ChatGPT  ›",12,White));
+                p.Children.Add(Btn(hint,()=>ActivateShortcut(null),null,"打开 ChatGPT 处理请求",p.Width,30));
+            }else p.Children.Add(Row(Icon(s.Title.Contains("静音")?"\uE74F":"\uE945",17,Mint),Space(10),Text(s.Title,13,White,true,p.Width-29)));
         }
         return MarginOf(p,20,opened?0:11,20,14);
     }

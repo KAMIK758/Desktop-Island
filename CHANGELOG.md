@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.8](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.8) · 区分工作、等待和完成
+
+- 识别需要用户处理的 Codex 请求，以不同颜色区分工作、等待、消息和提醒。
+- 增加图标跳转、呼吸和切换动效，以及未来几小时的天气与降水概率。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.8) · [与 v1.2.7 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.7...v1.2.8)
+
 ## [v1.2.7](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.7) · 任务图标进入摘要
 
 - 为桌面助手增加独立的任务图标，常态和悬停时都能快速识别。

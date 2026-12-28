@@ -29,7 +29,7 @@ internal partial class Notch
         var old=JsonSerializer.Deserialize<Preferences>("""{"Floating":true}""")!;
         Check(old.Floating&&old.LightLevel==1,"Existing capsule choice uses brighter default");
         logic.Chat("微信 · 测试","新消息",Now);Redraw();
-        Check(All(n=>!n.glint.IsVisible&&n.shape==Shape.Alerts),"No glow during initial five seconds");
+        Check(All(n=>n.glint.Kind==LightKind.Notification&&n.shape==Shape.Alerts),"Chat lights immediately during initial five seconds");
         logic.Expire(Now+5000);
         using var proc=Process.GetCurrentProcess();
         foreach(bool capsule in new[]{false,true}){
@@ -112,7 +112,7 @@ internal partial class Notch
         State(sample);Acknowledge(ChatApp.QQ);Redraw();
         Check(Light(LightKind.Codex),"Last acknowledgement restores ongoing task");
         logic.Notify("电源","",1,Now);Redraw();
-        Check(Light(LightKind.Notification),"Temporary event takes priority");
+        Check(Light(LightKind.Codex),"System status never impersonates a chat");
         logic.Expire(Now+3000);Redraw();
         Check(Light(LightKind.Codex),"Temporary notification expiry restores ongoing work");
         other.Open(View.Settings);Redraw();

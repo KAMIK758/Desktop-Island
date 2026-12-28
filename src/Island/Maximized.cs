@@ -72,6 +72,8 @@ internal partial class Notch
         Background=new SolidColorBrush(Color.FromArgb(1,0,0,0)),Cursor=Cursors.Hand
     };
     readonly DispatcherTimer edgeWatch=new(){Interval=TimeSpan.FromMilliseconds(25)};
+    System.Drawing.Point lastEdgePointer;
+    long lastEdgeMove;
     double topWidth;
     bool InTopZone(Point p)=>EdgeActive&&p.Y>=0&&p.Y<CapsuleGap&&Math.Abs(p.X-ActualWidth/2)<topWidth/2;
     bool OverInteractiveArea(Point p)=>OnIsland(p)||edgeBridge.Visibility==Visibility.Visible&&InTopZone(p);
@@ -106,17 +108,28 @@ internal partial class Notch
             if(!opened&&!peek&&!hover.IsEnabled&&!MouseDownAnywhere())hover.Start();
         }else{
             hover.Stop();
+            if(hover.Interval.TotalMilliseconds!=100)hover.Interval=TimeSpan.FromMilliseconds(100);
             if(!opened&&peek&&!leave.IsEnabled)leave.Start();
         }
     }
     void SetupHover(){
         if(leader==this)edgeWatch.Tick+=(_,_)=>{
-            SetDropButton(MouseDownAnywhere()&&!members.Any(n=>n.dragging||n.moving));
-            if(!members.Any(n=>n.EdgeActive))return;
             var p=Forms.Cursor.Position;
+            bool down=MouseDownAnywhere();
+            bool moved=lastEdgePointer!=p;
+            if(moved||down){lastEdgeMove=Now;lastEdgePointer=p;}
+            bool rested=edgeWatch.Interval.TotalMilliseconds>25;
+            bool idle=Now-lastEdgeMove>1400;
+            if(rested!=idle)edgeWatch.Interval=TimeSpan.FromMilliseconds(idle?78:25);
+            SetDropButton(down&&!members.Any(n=>n.dragging||n.moving));
+            if(idle&&!dropPressed)return;
             foreach(var n in members){
                 if(!n.EdgeActive||n.closing)continue;
-                n.ChangeHover(n.surface.IsMouseOver||n.OverEdge(p));
+                var inside=n.surface.IsMouseOver||n.OverEdge(p);
+                // Credit time already spent at the edge while polling was backed off.
+                if(inside&&rested&&moved&&!down&&!n.hover.IsEnabled&&!n.peek)
+                    n.hover.Interval=TimeSpan.FromMilliseconds(100-Math.Min(75,InactiveMs()));
+                n.ChangeHover(inside);
             }
         };
         surface.MouseEnter+=(_,_)=>{leader.SyncMessagePause();ChangeHover(true);};
@@ -124,6 +137,7 @@ internal partial class Notch
         leave.Tick+=(_,_)=>{leave.Stop();if(!Hovering()&&!opened){peek=false;Draw();}};
         hover.Tick+=(_,_)=>{
             hover.Stop();
+            hover.Interval=TimeSpan.FromMilliseconds(100);
             if(!opened&&!dragging&&Hovering()&&!MouseDownAnywhere()){
                 peek=true;Draw();leader.SyncMessagePause();
             }

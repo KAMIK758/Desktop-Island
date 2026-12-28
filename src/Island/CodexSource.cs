@@ -5,7 +5,9 @@ namespace Island;
 internal sealed record CodexState(bool Running, string Quota, string QuotaDetail, string Status,
                                   string[] Titles, bool Connected)
 {
+    internal const string InputStatus="等待你操作";
     public bool Working=>Running&&Connected&&Status=="正在执行"&&Titles.Length>0;
+    public bool NeedsInput=>Running&&Connected&&Status==InputStatus&&Titles.Length>0;
 }
 
 /// <summary>
@@ -189,6 +191,7 @@ internal sealed class CodexTracker
     {
         var next = new Dictionary<string, Seen>();
         var notices = new List<Notice>();
+        var prompts = new List<string>();
         var running = new List<string>();
         var waiting = new List<string>();
         var queued = new List<string>();
@@ -212,8 +215,17 @@ internal sealed class CodexTracker
             var currentGoal = r.GoalId != "" && (!goalDone || r.GoalUpdatedMs >= r.Started * 1000);
             bool stale = nowMs - r.UpdatedMs > 15 * 60_000 || nowMs < r.UpdatedMs - 30_000;
             bool observed = active.TryGetValue(r.Thread, out var seen) && seen.Turn == r.Turn;
-            bool waitingForInput = r.Waiting || r.GoalState is "paused" or "blocked" or "budgetLimited" or "budget_limited";
-            if (waitingForInput)
+            // Only explicit pending requests are actionable. Most desktop versions
+            // persist structured questions, but not live app-server approval flags.
+            // Never infer a permission request from command duration or a paused goal.
+            bool prompt = r.State == "inProgress" && r.Waiting ||
+                          r.State is "waitingOnApproval" or "waitingOnUserInput";
+            if (prompt && r.Turn.Length > 0 && !(currentGoal && goalDone))
+            {
+                if (!stale) prompts.Add(r.Name);
+                continue;
+            }
+            if (r.Waiting || r.GoalState is "paused" or "blocked" or "budgetLimited" or "budget_limited")
             {
                 if (!stale) waiting.Add(r.Name);
                 continue;
@@ -260,8 +272,9 @@ internal sealed class CodexTracker
             notices.Add(new(r.Name, finished, r.Ended));
         }
         active = next;
-        var titles = running.Concat(waiting).Concat(queued).Concat(unknown).ToArray();
-        var status = running.Count > 0 ? "正在执行" : waiting.Count > 0 ? "等待响应" :
+        var titles = prompts.Concat(running).Concat(waiting).Concat(queued).Concat(unknown).ToArray();
+        var status = prompts.Count > 0 ? CodexState.InputStatus :
+            running.Count > 0 ? "正在执行" : waiting.Count > 0 ? "等待响应" :
             queued.Count > 0 ? "排队中" : unknown.Count > 0 ? "状态待确认" : "暂无任务";
         return new(status, titles, notices);
     }
