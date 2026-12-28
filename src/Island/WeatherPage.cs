@@ -11,7 +11,7 @@ internal partial class Notch
     Place[]? matches;
     Reading? Current=>prefs.Cached?.Fresh(prefs.Place,DateTimeOffset.Now)==true?prefs.Cached:null;
     void WeatherChanged(){
-        Each(n=>{if(n.SummaryVisible||(n.opened?n.view==View.Location:!n.peek&&n.mode==Mode.Weather))n.Draw();});
+        Each(n=>{if(n.SummaryVisible||(n.opened?n.view==View.Location:!n.peek&&n.mode==Mode.Weather))n.RefreshSummary();});
     }
     void SetPlace(Place p){
         leader.weatherRequest++;searchId++;leader.weatherBusy=false;leader.offline=false;
@@ -63,10 +63,10 @@ internal partial class Notch
         var w=Current;
         var details=Row(WeatherArt(w,24,interactive),Space(9),Text(WeatherLabel,13,White,true));
         if(!interactive&&w!=null)
-            return ForecastOnHover(Split(details,Text(w.Temp,15,Gold,true)),w);
+            return ForecastOnHover(Split(details,Temperature(w,15)),w);
         if(w!=null){
             details.Children.Add(Space(9));
-            details.Children.Add(Text(w.Temp,15,Gold,true));
+            details.Children.Add(Temperature(w,15));
         }
         if(leader.weatherBusy||leader.offline&&w!=null)
             details.Children.Add(MarginOf(Text(leader.weatherBusy?"刷新中":"离线缓存",11.5,Grey),9));
@@ -92,7 +92,7 @@ internal partial class Notch
         }
         var w=Current;
         var subtitle=leader.weatherBusy?"正在刷新…":w==null?"暂时无法获取天气":$"{(leader.offline?"离线缓存":"更新于")}  {w.Time.LocalDateTime:HH:mm}";
-        var info=Stack(Split(Row(WeatherArt(w,54,true),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),Text(WeatherLabel,13,Grey))),Text(w?.Temp??"—",33,Gold,true)),
+        var info=Stack(Split(Row(WeatherArt(w,54,true),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),Text(WeatherLabel,13,Grey))),Temperature(w,33)),
             MarginOf(Split(Text(subtitle,12,Grey),Row(Symbol("\uE72C","刷新天气",async()=>await RefreshWeather(),Grey,14),Space(5),Btn(Text("更换地点",12),()=>Go(View.Location),Muted))),0,8));
         var p=Stack(w==null?info:ForecastOnHover(info,w));
         p.Children.Add(Credit());

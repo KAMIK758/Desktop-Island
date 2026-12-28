@@ -69,26 +69,36 @@ internal partial class Notch
         hover.Stop();leave.Stop();peek=false;
         if(!opened||view!=View.Shelf){
             opened=true;Go(View.Shelf);
-        }
+        }else Draw();
         RefreshDropBridge();
     }
     void FinishFileHover(bool accepted){
         ++dropGeneration;
         bool restore=dragOpen&&!accepted;
+        bool reset=receivingDrop&&opened&&view==View.Shelf;
         dragOpen=receivingDrop=false;
         if(!MouseDownAnywhere())leader.SetDropButton(false);
         RefreshDropBridge();
         if(restore)Collapse();
+        else if(reset&&!accepted)Draw();
     }
     void FileDrop(object sender,DragEventArgs e){
         e.Handled=true;e.Effects=DragDropEffects.None;
         try{
-            if(CanTakeFiles(e)&&e.Data.GetData(DataFormats.FileDrop) is string[] {Length:>0} files){
-                shelf.Add(files);
-                e.Effects=DragDropEffects.Copy;
-                opened=true;peek=false;Go(View.Shelf);RefreshShelf();
-            }
+            if(CanTakeFiles(e)&&e.Data.GetData(DataFormats.FileDrop) is string[] {Length:>0} files&&
+                AcceptFiles(files,e.GetPosition(frame)))e.Effects=DragDropEffects.Copy;
         }catch{Notify("文件暂存失败","",1);}
-        finally{FinishFileHover(e.Effects==DragDropEffects.Copy);}
+        finally{if(receivingDrop)FinishFileHover(false);}
+    }
+    bool AcceptFiles(string[] files,Point origin){
+        if(!files.Any(Shelf.Exists))return false;
+        int before=shelf.Files.Count;
+        shelf.Add(files);
+        opened=true;peek=false;view=View.Shelf;
+        ResetClipboard();
+        FinishFileHover(true);
+        RefreshShelf();
+        if(shelf.Files.Count>before)FlyToShelf(origin);
+        return true;
     }
 }

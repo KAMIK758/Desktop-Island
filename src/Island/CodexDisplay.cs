@@ -55,7 +55,7 @@ internal partial class Notch
         }
     }
     FrameworkElement QuotaPeriod(string? weekly,DateTimeOffset? reset){
-        var label=QuotaText(week:weekly);
+        var label=Number(QuotaText(week:weekly),weekly==null?"quota":"week");
         if(reset is not {} time)return label;
         return Stack(label,Space(0,1),ClockLabel(now=>ResetIn(time,now),11,Grey,true));
     }

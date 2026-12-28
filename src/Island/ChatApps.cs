@@ -105,7 +105,7 @@ internal partial class Notch
         var found=await Task.Run(()=>new[]{InstalledChat.Resolve(ChatApp.WeChat),InstalledChat.Resolve(ChatApp.QQ)});
         if(closing)return;
         foreach(var app in found)if(app!=null)chatApps[app.Kind]=app;
-        Each(n=>{if(logic.HasChats||n.opened&&n.view==View.Messages)n.Draw();});
+        Each(n=>{if(logic.HasChats||n.opened&&n.view==View.Messages)n.Draw(true,n.view!=View.Messages);});
     }
     void SyncMessagePause(){
         if(closing||test||leader!=this)return;
@@ -198,14 +198,20 @@ internal partial class Notch
             var icon=Btn(ChatIcon(app,18),()=>OpenChat(app),null,"打开"+InstalledChat.Name(app),23,23);
             icon.ToolTip="左键打开，右键清除本应用的岛上提醒";
             WireChat(icon,app,false);
-            row.Children.Add(icon);
+            row.Children.Add(React(icon));
         }
         return row;
     }
+    Border? pendingHost;
     void AddPending(StackPanel p){
-        if(logic.Pending.Count==0)return;
-        p.Children.Add(Divider());
-        p.Children.Add(Split(Text("待查看",12,Grey),PendingApps()));
+        pendingHost=new Border();
+        p.Children.Add(pendingHost);
+        RefreshPendingHost();
+    }
+    void RefreshPendingHost(){
+        if(pendingHost==null)return;
+        pendingHost.Child=logic.Pending.Count==0?null:opened?MarginOf(PendingApps(),10):
+            Stack(Divider(),Split(Text("待查看",12,Grey),PendingApps()));
     }
     FrameworkElement MessageCard(ChatNotice m,double width){
         var label=m.Count>1?$"{m.AppName}  ·  {m.Count} 条":m.AppName;

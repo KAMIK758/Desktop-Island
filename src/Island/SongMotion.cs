@@ -10,11 +10,11 @@ internal partial class Notch
     // parent pages crossfade. No image capture or duplicate click targets.
     enum Part { Cover,Title,Wave }
     readonly Dictionary<Part,Border> songParts=new();
-    Border SongPart(Part kind,FrameworkElement child){
+    FrameworkElement SongPart(Part kind,FrameworkElement child){
         var box=new Border{Child=child,VerticalAlignment=VerticalAlignment.Center,
             HorizontalAlignment=HorizontalAlignment.Left};
         songParts[kind]=box;
-        return box;
+        return kind==Part.Wave?box:TrackSlot(box);
     }
     readonly record struct Origin(Part Kind,Border Box,Rect Bounds);
     readonly record struct Link(Border Before,Border After,Rect Start,Rect OldLayout,Rect Destination,

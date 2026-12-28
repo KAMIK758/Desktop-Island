@@ -103,8 +103,8 @@ internal partial class Notch
                 Check(marks.Length==2&&marks[0].Text==dual.Quota&&marks[1].TranslatePoint(new Point(),n.page).Y>=
                     marks[0].TranslatePoint(new Point(),n.page).Y+marks[0].ActualHeight-.5,"Five hours above week without overlap");
                 n.Open(View.Home);n.Draw(false);
-                Check(FullQuota(n,dual.Quota)&&Has(n,dual.QuotaDetail)&&n.taskDetails is {ScrollableHeight:0},
-                    "Dual quota and both resets in panel");
+                Check(FullQuota(n,dual.Quota)&&!Has(n,dual.QuotaDetail)&&!Has(n,"上次记录"),
+                    "Panel keeps the primary quota without a record block");
                 n.Collapse();
             }
             Render(sample);

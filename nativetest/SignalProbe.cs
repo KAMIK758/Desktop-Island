@@ -140,8 +140,13 @@ static partial class Integration
         foreach(var w in peers)Call(w,"Collapse");
         Call(win,"Open",Enum.Parse(assembly.GetType("Island.View")!,"Home"));
         await ShowSample("quota-open");
-        Yes(Contents(win).Any(s=>s.Contains("5 小时剩余 86%")&&s.Contains("本周剩余 72%")&&s.Split("重置").Length==3),
-            "Panel shows both distinct reset times");
+        Yes(Contents(win).Contains("5 小时剩余 86%")&&!Contents(win).Any(s=>s.Contains("重置")||s.Contains("记录")||s.Contains("本周")),
+            "Panel leaves only the main quota visible");
+        var tips=Lines((DependencyObject)Call(win,"QuotaTip")!).ToList();
+        string Reset(long time)=>DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime.ToString("MM/dd HH:mm")+" 重置";
+        Yes(tips.Contains("5 小时剩余 86%")&&tips.Contains("本周剩余 72%")&&
+            tips.Contains(Reset(stamp+14400))&&tips.Contains(Reset(stamp+460800)),
+            "Quota hover shows both exact reset times from the current sample");
         Call(win,"Collapse");
         foreach(var w in peers){w.GetType().GetField("peek",Access)!.SetValue(w,true);Call(w,"Draw",false,false);}
         File.AppendAllText(trace,Sample(stamp,stamp+14400,29));

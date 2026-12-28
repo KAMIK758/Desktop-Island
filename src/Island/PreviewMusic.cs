@@ -15,6 +15,8 @@ internal partial class Notch
     bool previewPlayer=>hoverView==HoverView.Player;
     bool previewApps=>hoverView==HoverView.Apps;
     double previewFloor;
+    long wheelAt,smallWheelAt;
+    int lastWheelDirection,wheelRemainder;
     FrameworkElement? previewBody;
     Action<string>? testTransport;
 
@@ -22,6 +24,7 @@ internal partial class Notch
         hoverView=HoverView.Overview;
         favoritePage=0;
         previewFloor=0;previewBody=null;
+        wheelAt=smallWheelAt=0;lastWheelDirection=wheelRemainder=0;
     }
 
     void PreviewWheel(object sender,MouseWheelEventArgs e){
@@ -43,8 +46,25 @@ internal partial class Notch
     bool SwitchHoverView(int delta,Point p){
         int direction=Math.Sign(delta);
         if(direction==0)return false;
+        long now=Now;
+        // A wheel detent always wins. Precision touchpads also emit tiny
+        // opposite pulses on release. Only integrate a deliberate movement.
+        if(Math.Abs((long)delta)<48){
+            if(now-smallWheelAt>115||Math.Sign(wheelRemainder)!=direction)wheelRemainder=0;
+            smallWheelAt=now;
+            wheelRemainder+=delta;
+            if(Math.Abs(wheelRemainder)<48)return true;
+        }
+        wheelRemainder=0;
         var target=direction>0?HoverView.Apps:HoverView.Player;
         if(hoverView==target)return true;
+        if(prefs.WheelReturn){
+            if(hoverView!=HoverView.Overview)target=HoverView.Overview;
+            else if(direction==lastWheelDirection&&now-wheelAt<165){
+                wheelAt=now;return true;
+            }
+        }
+        lastWheelDirection=direction;wheelAt=now;
         // Do not let the new page recede from beneath the pointer at the bottom.
         if(previewBody!=null){
             double y=TranslatePoint(p,previewBody).Y;
@@ -55,8 +75,8 @@ internal partial class Notch
         if(Animate&&previewBody!=null){
             var shift=new TranslateTransform();
             previewBody.RenderTransform=shift;
-            shift.BeginAnimation(TranslateTransform.YProperty,SettleOffset(-direction*9,182));
-            previewBody.BeginAnimation(OpacityProperty,new DoubleAnimation(.48,1,TimeSpan.FromMilliseconds(132)){
+            shift.BeginAnimation(TranslateTransform.YProperty,SettleOffset(-direction*22,235));
+            previewBody.BeginAnimation(OpacityProperty,new DoubleAnimation(.34,1,TimeSpan.FromMilliseconds(152)){
                 EasingFunction=new SineEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
         }
         return true;
@@ -73,7 +93,7 @@ internal partial class Notch
             var label=Text(WeatherLabel,14,White,true);
             if(w==null)body=Row(WeatherArt(null,35),Space(12),Stack(label,Space(0,3),
                 Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,171)));
-            else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),Text(w.Temp,18,Gold,true)),w);
+            else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),Temperature(w,18)),w);
         }else{
             // Keep the overview's existing read-only music summary. Only
             // the dedicated player view has transport buttons.
@@ -81,7 +101,7 @@ internal partial class Notch
             if(mode==Mode.Music){
                 var artist=string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist;
                 overview.Children.Add(Split(Row(SongPart(Part.Cover,Cover(media,38)),Space(12),Stack(SongPart(Part.Title,Text(media.Title,14,White,true,252)),
-                    Space(0,3),Text(artist,12,Grey,false,252))),SongPart(Part.Wave,Wave())));
+                    Space(0,3),ArtistSlot(artist,12,252))),SongPart(Part.Wave,Wave())));
                 if(media.Duration>TimeSpan.Zero)overview.Children.Add(MarginOf(TimelineBar(media,true),0,5));
                 else overview.Children.Add(Divider());
             }
@@ -106,6 +126,7 @@ internal partial class Notch
     FrameworkElement TransportControls(MediaInfo m){
         Button Key(string glyph,string label,string command,bool enabled,bool center=false){
             var b=Symbol(glyph,label,async()=>{
+                if(command is "prev" or "next")Each(n=>n.ExpectTrack(command=="prev"?-1:1,m.SourceAppId));
                 if(test){testTransport?.Invoke(command);return;}
                 await bridge.ControlAsync(command);
             },center?Ink:White,center?20:17,center?White:null,center?41:36);

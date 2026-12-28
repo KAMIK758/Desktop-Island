@@ -32,6 +32,7 @@ internal partial class Notch
     void SyncLight(bool transition=false){
         RefreshWaitingMarker();
         var kind=CurrentLight();
+        SyncCheckmark(kind);
         glint.Configure(kind,shape==Shape.Panel||prefs.Floating,prefs.LightLevel,Animate,Shoulder,transition,
             kind==LightKind.Completed?logic.TaskDone!.Order:0,logic.CompletionIsReply,logic.CompletionUntil);
         if(!agent.Working||shape==Shape.Hidden||logic.Quiet)StopBreathing();

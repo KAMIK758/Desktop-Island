@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.3.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.2) · 精简任务面板
+
+- 移除重复的额度与记录行，保留右上角摘要和详细提示。
+- 改善快速横穿、短暂停留和滚轮换页的交互，支持反向滚动返回概览。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.3.2) · [与 v1.3.1 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.3.1...v1.3.2)
+
 ## [v1.3.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.1) · 音乐与 Codex 同屏
 
 - 听歌时可在封面和声波旁查看有效任务额度，支持独立跳转。

@@ -26,7 +26,7 @@ internal partial class Notch
             header.Children.Add(Space(8));
         }
         header.Children.Add(Text(title,14,accent,true));
-        if(logic.Pending.Count>0)header.Children.Add(MarginOf(PendingApps(),10));
+        AddPending(header);
         var controls=Row(Symbol("\uE708",logic.Quiet?"关闭勿扰":"开启勿扰",Mute,logic.Quiet?Mint:Grey,15,logic.Quiet?Selection:null,28),
             Space(4),Symbol("\uE713","设置",()=>Go(View.Settings),selected==View.Settings?Mint:Grey,15,selected==View.Settings?Selection:null,28),
             Space(4),Symbol("\uEA8F","最近通知",Review,view==View.History?Mint:Grey,15,view==View.History?Selection:null,28),
@@ -46,12 +46,14 @@ internal partial class Notch
         foreach(var (id,name) in new[]{(View.Home,label),(View.Shelf,"暂存"+(shelf.Files.Count>0?$" {shelf.Files.Count}":"")),(View.Clipboard,"剪贴板"),(View.Tools,"工具")}){
             if(nav.Children.Count>0)nav.Children.Add(Space(4));
             var active=id==selected;
-            nav.Children.Add(Btn(Text(name,13,active?accent:Grey,active),()=>Go(id),active?(accent==Mint?Selection:accent==Orange?B("#36241F"):B("#382D1A")):null,name,85,32));
+            var caption=Text(name,13,active?accent:Grey,active);
+            if(id==View.Shelf)shelfBadge=caption;
+            nav.Children.Add(Btn(caption,()=>Go(id),active?(accent==Mint?Selection:accent==Orange?B("#36241F"):B("#382D1A")):null,name,85,32));
         }
         p.Children.Add(nav);
         return MarginOf(p,20,10,20,14);
     }
-    ScrollViewer? taskRows,taskDetails;
+    ScrollViewer? taskRows;
     FrameworkElement Tasks()
     {
         var list=Stack();
@@ -60,7 +62,7 @@ internal partial class Notch
         FrameworkElement statusLine=Text(status,15,White,true,192);
         if(agent.Working)statusLine=Row(TaskProgress(),Space(10),statusLine);
         statusLine.HorizontalAlignment=HorizontalAlignment.Left;
-        list.Children.Add(Split(statusLine,QuotaText()));
+        list.Children.Add(Split(statusLine,Number(QuotaText(),"quota")));
         if(agent.Titles.Length>0){
             if(agent.Activities.Length>1&&ActivityCounts() is {Length:>0} counts)
                 list.Children.Add(MarginOf(Text(counts,12,Grey),0,4));
@@ -70,12 +72,6 @@ internal partial class Notch
             }
             taskRows=Scroll(rows,126);
             list.Children.Add(MarginOf(Box(taskRows),0,12));
-        }
-        string detail=agent.QuotaDetail;
-        if(!string.IsNullOrWhiteSpace(detail)){
-            var sub=Text("",12,Grey);sub.Text=detail;sub.TextWrapping=TextWrapping.Wrap;sub.LineHeight=19;
-            taskDetails=Scroll(sub,76);
-            list.Children.Add(MarginOf(taskDetails,0,10,0,2));
         }
         if(media!=null&&media.Playing==false)list.Children.Add(ResumeRow());
         return list;
@@ -93,11 +89,11 @@ internal partial class Notch
         if(media==null)return Stack(Text("未连接音乐播放器",16,White,true),MarginOf(Text("在 QQ 音乐播放歌曲，并开启系统媒体控制。",13,Grey),0,8,0,12));
         var m=media;
         var p=Stack(Split(Row(SongPart(Part.Cover,Cover(media,53)),Space(13),Stack(SongPart(Part.Title,Text(m.Title,18,White,true,235)),Space(0,4),
-            Text(m.Artist.Length==0?(m.Playing?"正在播放":"已暂停"):m.Artist,13,Grey,false,235))),SongPart(Part.Wave,Wave(m.Playing))));
+            ArtistSlot(m.Artist.Length==0?(m.Playing?"正在播放":"已暂停"):m.Artist,13,235))),SongPart(Part.Wave,Wave(m.Playing))));
         if(m.Duration.TotalSeconds>0){
             p.Children.Add(MarginOf(TimelineBar(m,false),0,8,0,1));
             positionText=Text("",11,Grey);
-            p.Children.Add(Split(positionText,Text(Format(m.Duration),11,Grey)));UpdateProgress();
+            p.Children.Add(Split(positionText,durationText=Text(Format(m.Duration),11,Grey)));UpdateProgress();
         }else p.Children.Add(Space(0,14));
         p.Children.Add(Center(TransportControls(m)));
         return p;
@@ -129,6 +125,7 @@ internal partial class Notch
     }
     FrameworkElement ShelfPage()
     {
+        if(receivingDrop)return DropTarget();
         if(shelf.Files.Count==0){
             return Box(Center(Stack(Center(Icon("\uE898",24,Mint)),Space(0,10),Center(Text("把文件拖到这里",15,White,true)),Space(0,5),Text("拖出后只复制，原文件保留在原处",12,Grey))),Muted,15,19);
         }
@@ -180,7 +177,7 @@ internal partial class Notch
         var head=Row(Icon("\uE916",15,Mint),Space(7),Text("倒计时",14,White,true));
         if(timer.Active){
             timeText=Text(timer.Display(DateTimeOffset.Now),22,Mint,true);
-            head.Children.Add(Space(12));head.Children.Add(timeText);
+            head.Children.Add(Space(12));head.Children.Add(Number(timeText,"timer"));
             p.Children.Add(Split(head,Row(Btn(timer.End==null?"继续":"暂停",()=>{timer.Toggle(DateTimeOffset.Now);PersistTimer();Draw();},Selection),Space(6),Btn("取消",()=>{timer.Stop();PersistTimer();Draw();},Muted))));
         }else{
             var input=Input(minutes,60,3);input.TextChanged+=(_,_)=>minutes=input.Text;
@@ -212,8 +209,9 @@ internal partial class Notch
     FrameworkElement SettingsPage()
     {
         Grid Option(string label,string value,Action click,bool active=false){
-            var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label,height:28);
-            return MarginOf(Split(Text(label,13),b),0,1,0,3);
+            var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label,height:26);
+            b.Padding=new(9,3,9,3);
+            return MarginOf(Split(Text(label,13),b),0,1,0,2);
         }
         var levels=new[]{"柔和","明亮","醒目"};
         void CycleLight(){
@@ -228,6 +226,7 @@ internal partial class Notch
             MarginOf(Split(Text("通知与任务跑马灯",13),light),0,1,0,3),
             Option("窗口最大化时",prefs.MaxSlim?"收为细条":"保留摘要",()=>{prefs.MaxSlim=!prefs.MaxSlim;Save();Each(n=>n.Draw());}),
             Option("音乐与 Codex 共存",prefs.MusicQuota?"常态显示额度":"仅显示音乐",()=>{prefs.MusicQuota=!prefs.MusicQuota;Save();Each(n=>n.Draw());},prefs.MusicQuota),
+            Option("反向滚动返回概览",prefs.WheelReturn?"开启":"关闭 · 直接切换",()=>{prefs.WheelReturn=!prefs.WheelReturn;Save();Each(n=>n.Draw());},prefs.WheelReturn),
             Option("天气位置",prefs.Place?.Label??"设置位置",()=>Go(View.Location)),
             Option("微信与 QQ 通知",prefs.MessagesEnabled?"已开启 · 查看状态":"未开启 · 去设置",()=>Go(View.Messages),prefs.MessagesEnabled),
             Option("久坐与喝水提醒",prefs.StretchEnabled||prefs.WaterEnabled?"调整间隔":"已关闭",ShowWellness,prefs.StretchEnabled||prefs.WaterEnabled),
@@ -237,7 +236,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.3.1",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.3.2",12,Grey),0,8,0,5));
         return p;
     }
 }

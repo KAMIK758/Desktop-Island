@@ -31,6 +31,7 @@ internal sealed class Preferences
 {
     public bool Dnd {get;set;}
     public bool SmartDisplays {get;set;}
+    public bool WheelReturn {get;set;}
     public bool MusicQuota {get;set;}=true;
     public DateTimeOffset? QuietUntil {get;set;}
     public TimerSnapshot? SavedTimer {get;set;}

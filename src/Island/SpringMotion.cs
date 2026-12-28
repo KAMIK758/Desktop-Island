@@ -74,15 +74,18 @@ internal partial class Notch
         // A short hover and a full panel should feel connected, with the
         // same fast take-off and more settling time for a longer journey.
         double travel=Math.Sqrt(Math.Clamp(dy/260d,0,1));
+        bool preview=shape==Shape.Peek;
+        bool intentional=shape==Shape.Panel&&!receivingDrop;
+        double openedMs=intentional?285+78*travel:preview?251+76*travel:240+68*travel;
         motionMs=reveal?(next.Visible==0?155:218):
-            stretch?(int)Math.Round(grow?285+78*travel:256+66*travel):
+            stretch?(int)Math.Round(grow?openedMs:232+72*travel):
             (int)Math.Round(182+73*Math.Sqrt(Math.Clamp(dx/190d,0,1)));
-        double bounceX=reveal?0:Math.Min(dx*(stretch?.045:.029),5.1);
-        double bounceY=stretch?(grow?Math.Min(7.9,dy*.067):
-            Math.Min(Math.Min(4.35,next.Height*.102),dy*.055)):0;
+        double bounceX=reveal?0:Math.Min(dx*(stretch&&grow&&intentional?.045:.026),intentional?5.1:3.2);
+        double bounceY=stretch?(grow?(intentional?Math.Min(7.9,dy*.067):Math.Min(3.2,dy*.038)):
+            Math.Min(Math.Min(2.8,next.Height*.082),dy*.04)):0;
         if(reveal&&next.Visible==1)bounceY=Math.Min(2.7,dy*.034);
         horizontal=new(from.Width,next.Width,motionMs,stretch?(grow?.525:.645):.575,bounceX,vx);
-        vertical=new(from.Height,next.Height,motionMs,grow?.605:.568,bounceY,vy);
+        vertical=new(from.Height,next.Height,motionMs,grow?(intentional?.605:.636):.607,bounceY,vy);
     }
     Outline SampleOutline(double t){
         if(t<=0)return start;

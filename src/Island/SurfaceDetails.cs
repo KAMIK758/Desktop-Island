@@ -38,22 +38,39 @@ internal partial class Notch
     }
     static T React<T>(T target)where T:FrameworkElement{
         var scale=new ScaleTransform();
-        target.RenderTransformOrigin=new Point(.5,.5);target.RenderTransform=scale;
-        void To(double size,int ms){
+        var drop=new TranslateTransform();
+        var group=new TransformGroup{Children={scale,drop}};
+        target.RenderTransformOrigin=new Point(.5,.5);target.RenderTransform=group;
+        bool down=false;
+        void To(double size,double y,int ms,bool spring=false){
             if(!Animate)return;
-            var animation=new DoubleAnimation(size,TimeSpan.FromMilliseconds(ms)){
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty,animation);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty,animation);
+            void Glide(Animatable transform,DependencyProperty key,double final){
+                var start=(double)transform.GetValue(key);
+                transform.BeginAnimation(key,null);
+                transform.SetValue(key,final);
+                transform.BeginAnimation(key,new DoubleAnimation(start,final,TimeSpan.FromMilliseconds(ms)){
+                    EasingFunction=spring?new BackEase{Amplitude=.86,EasingMode=EasingMode.EaseOut}:
+                        new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+            }
+            Glide(scale,ScaleTransform.ScaleXProperty,size);
+            Glide(scale,ScaleTransform.ScaleYProperty,size);
+            Glide(drop,TranslateTransform.YProperty,y);
         }
-        target.MouseEnter+=(_,_)=>To(1.075,155);
-        target.MouseLeave+=(_,_)=>To(1,160);
-        target.PreviewMouseLeftButtonDown+=(_,_)=>To(.905,75);
-        target.PreviewMouseLeftButtonUp+=(_,_)=>To(target.IsMouseOver?1.075:1,175);
-        target.LostMouseCapture+=(_,_)=>To(target.IsMouseOver?1.075:1,120);
+        void Release(){
+            if(!down)return;
+            down=false;To(target.IsMouseOver?1.07:1,0,205,true);
+        }
+        target.MouseEnter+=(_,_)=>{if(!down)To(1.07,0,145);};
+        target.MouseLeave+=(_,_)=>{down=false;To(1,0,152);};
+        target.PreviewMouseLeftButtonDown+=(_,_)=>{down=true;To(.91,1.35,62);};
+        target.PreviewMouseLeftButtonUp+=(_,_)=>Release();
+        target.LostMouseCapture+=(_,_)=>Release();
         target.Unloaded+=(_,_)=>{
+            down=false;
             scale.BeginAnimation(ScaleTransform.ScaleXProperty,null);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
+            drop.BeginAnimation(TranslateTransform.YProperty,null);
+            scale.ScaleX=scale.ScaleY=1;drop.Y=0;
         };
         return target;
     }

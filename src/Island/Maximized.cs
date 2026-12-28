@@ -73,6 +73,22 @@ internal partial class Notch
     };
     readonly DispatcherTimer edgeWatch=new(){Interval=TimeSpan.FromMilliseconds(25)};
     double topWidth;
+    // Work in the current monitor's DIPs. Use recent motion only. Crossing
+    // the edge at speed must not penalize a pointer already at rest.
+    readonly Queue<(long Time,Point Position)> approach=new();
+    bool PassingAcross(Point point,long time){
+        while(approach.Count>0&&time-approach.Peek().Time>64)approach.Dequeue();
+        bool crossing=false;
+        if(approach.TryPeek(out var start)&&time-start.Time>=20){
+            var d=point-start.Position;
+            crossing=Math.Abs(d.X)>Math.Max(24,(time-start.Time)*.84)&&Math.Abs(d.X)>Math.Abs(d.Y)*1.6;
+        }
+        approach.Enqueue((time,point));
+        return crossing;
+    }
+    void SampleApproach(System.Drawing.Point p){
+        if(hover.IsEnabled)PassingAcross(PointFromScreen(new Point(p.X,p.Y)),Now);
+    }
     bool InTopZone(Point p)=>EdgeActive&&p.Y>=0&&p.Y<CapsuleGap&&Math.Abs(p.X-ActualWidth/2)<topWidth/2;
     bool OverInteractiveArea(Point p)=>OnIsland(p)||edgeBridge.Visibility==Visibility.Visible&&InTopZone(p);
     bool OverEdge(System.Drawing.Point screenPoint){
@@ -96,28 +112,32 @@ internal partial class Notch
     }
     void UpdateEdgeWatch(){
         if(leader!=this||!HoverEnabled||closing)return;
-        edgeWatch.IsEnabled=members.Any(n=>!n.closing&&(n.EdgeActive||n.MayBridgeDrop));
+        edgeWatch.IsEnabled=members.Any(n=>!n.closing&&(n.EdgeActive||n.MayBridgeDrop||n.hover.IsEnabled));
         if(!edgeWatch.IsEnabled)SetDropButton(false);
     }
     void ChangeHover(bool inside){
         if(!HoverEnabled)return;
         if(inside){
             leave.Stop();
-            if(!opened&&!peek&&!hover.IsEnabled&&!MouseDownAnywhere())hover.Start();
+            if(!opened&&!peek&&!hover.IsEnabled&&!MouseDownAnywhere()){
+                approach.Clear();hover.Start();SampleApproach(Forms.Cursor.Position);
+                leader.UpdateEdgeWatch();
+            }
         }else{
-            hover.Stop();
+            if(hover.IsEnabled){hover.Stop();leader.UpdateEdgeWatch();}
             if(!scrubbing&&!opened&&peek&&!leave.IsEnabled)leave.Start();
         }
     }
     void SetupHover(){
         if(leader==this)edgeWatch.Tick+=(_,_)=>{
             SetDropButton(MouseDownAnywhere()&&!members.Any(n=>n.dragging||n.moving));
-            if(!members.Any(n=>n.EdgeActive))return;
             var p=Forms.Cursor.Position;
             foreach(var n in members){
-                if(!n.EdgeActive||n.closing)continue;
-                n.ChangeHover(n.surface.IsMouseOver||n.OverEdge(p));
+                if(n.closing)continue;
+                n.SampleApproach(p);
+                if(n.EdgeActive)n.ChangeHover(n.surface.IsMouseOver||n.OverEdge(p));
             }
+            UpdateEdgeWatch();
         };
         surface.MouseEnter+=(_,_)=>{leader.SyncMessagePause();ChangeHover(true);};
         surface.MouseLeave+=(_,_)=>{leader.SyncMessagePause();ChangeHover(OverEdge(Forms.Cursor.Position));};
@@ -125,8 +145,14 @@ internal partial class Notch
         hover.Tick+=(_,_)=>{
             hover.Stop();
             if(!opened&&!dragging&&Hovering()&&!MouseDownAnywhere()){
-                peek=true;Draw();leader.SyncMessagePause();
+                var pt=Forms.Cursor.Position;
+                if(PassingAcross(PointFromScreen(new Point(pt.X,pt.Y)),Now)){
+                    hover.Start();
+                }else{
+                    peek=true;Draw();leader.SyncMessagePause();
+                }
             }
+            leader.UpdateEdgeWatch();
         };
         surface.PreviewMouseWheel+=PreviewWheel;
         surface.PreviewMouseDown+=(_,e)=>{

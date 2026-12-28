@@ -80,7 +80,7 @@ internal partial class Notch
                 var cell=Stack(Center(FavoriteIcon(path,29)),Space(0,5),Center(Text(name,12,White,false,76)));
                 var button=PreviewKey(Btn(cell,()=>LaunchFavorite(path),null,"启动 "+name,84,65));
                 button.ToolTip=path;
-                grid.Children.Add(button);
+                grid.Children.Add(React(button));
             }
             body.Children.Add(grid);
         }

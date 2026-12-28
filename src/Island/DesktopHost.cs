@@ -110,6 +110,9 @@ internal partial class Notch : Window
     {
         closing=true;
         hourlyDelay?.Stop();
+        checkmarkClock?.Stop();
+        EndTrackChange();
+        ClearDropFlight();
         edgeWatch.Stop();
         StopContentFade();
         StopBreathing();

@@ -73,7 +73,6 @@ internal partial class Notch
         // Leave room for the four-hour strip and for a notification scroller.
         // Keep the row's vertical shift smaller than the newly added strip.
         if(taskRows!=null)taskRows.MaxHeight=Math.Min(taskRows.MaxHeight,alerts?66:110);
-        if(taskDetails!=null)taskDetails.MaxHeight=Math.Min(taskDetails.MaxHeight,alerts?49:71);
     }
 
     void TickHourlyView(){

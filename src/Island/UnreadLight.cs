@@ -12,6 +12,9 @@ internal sealed class UnreadLight : FrameworkElement
 {
     readonly MatrixTransform focalPoint=new();
     AnimationClock? sweepClock;
+    (double Width,double Height,double Shoulder,double Inset,bool Capsule) sweepShape;
+    GradientStopCollection? liveBand;
+    (double Offset,Color Color)[]? previousBand;
     internal ScaleTransform ContourScale {get;}=new();
     bool capsule,animate;
     long pulseId;
@@ -24,7 +27,7 @@ internal sealed class UnreadLight : FrameworkElement
         _=>Color.FromRgb(64,228,192)
     };
     public Color HueColor=>Hue(Kind);
-    const int BlendMs=200;
+    const int BlendMs=250;
     Color blendFrom;
     long blendedAt;
     public bool Blending=>blendedAt!=0&&Environment.TickCount64-blendedAt<BlendMs;
@@ -41,6 +44,15 @@ internal sealed class UnreadLight : FrameworkElement
         var dest=HueColor;
         byte Shift(int value,int oldTone,int tone)=>(byte)Math.Clamp(value+oldTone-tone,0,255);
         var from=Color.FromArgb(to.A,Shift(to.R,blendFrom.R,dest.R),Shift(to.G,blendFrom.G,dest.G),Shift(to.B,blendFrom.B,dest.B));
+        if(brush is GradientStop item&&previousBand is {Length:>1} old){
+            int index=Array.FindIndex(old,k=>k.Offset>=item.Offset);
+            if(index>0){
+                var left=old[index-1];var right=old[index];
+                double f=(item.Offset-left.Offset)/(right.Offset-left.Offset);
+                byte Mix(byte a,byte b)=>(byte)Math.Round(a+(b-a)*f);
+                from=Color.FromArgb(to.A,Mix(left.Color.R,right.Color.R),Mix(left.Color.G,right.Color.G),Mix(left.Color.B,right.Color.B));
+            }else from=Color.FromArgb(to.A,old[0].Color.R,old[0].Color.G,old[0].Color.B);
+        }
         var color=new ColorAnimation(from,to,TimeSpan.FromMilliseconds(BlendMs)){
             FillBehavior=FillBehavior.Stop,BeginTime=TimeSpan.FromMilliseconds(Math.Min(0,blendedAt-Environment.TickCount64)),
             EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
@@ -85,12 +97,14 @@ internal sealed class UnreadLight : FrameworkElement
     protected override AutomationPeer OnCreateAutomationPeer()=>new FrameworkElementAutomationPeer(this);
     public void Stop(){
         sweepClock=null;
+        liveBand=null;
         if(focalPoint.HasAnimatedProperties)focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
     public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0,bool reply=false,long end=0){
         bool colorChanged=Kind!=kind||pulseId!=eventId;
-        if(!moving||kind==LightKind.Off||Kind==LightKind.Off)blendedAt=0;
+        if(!moving||kind==LightKind.Off||Kind==LightKind.Off){blendedAt=0;previousBand=null;}
         else if(Kind!=kind){
+            previousBand=liveBand?.Select(s=>(s.Offset,s.Color)).ToArray();
             blendFrom=VisibleTint();
             blendedAt=Environment.TickCount64;
         }
@@ -194,15 +208,19 @@ internal sealed class UnreadLight : FrameworkElement
         // Preserve progress on the perimeter across shape changes. A redraw
         // must not teleport an active light to the start of its new path.
         double progress=sweepClock?.CurrentProgress??0;
-        if(!capsule&&sweepClock?.CurrentGlobalSpeed<0)progress=2-progress;
-        Stop();
+        bool reverse=sweepClock?.CurrentGlobalSpeed<0;
         double w=ActualWidth,h=ActualHeight;
-        if(Visibility!=Visibility.Visible||h<3||w<2*shoulder+12)return;
+        if(Visibility!=Visibility.Visible||h<3||w<2*shoulder+12){Stop();return;}
         bool slim=h<10;
         CoreWidth=level switch{0=>1.65,2=>2.85,_=>2.25};
         if(Kind==LightKind.Completed)CoreWidth+=level==0?.45:.8;
         if(slim)CoreWidth=Math.Min(h*.36,CoreWidth*.76);
         double inset=Math.Min(h*.27,CoreWidth*.5+.65);
+        var geometry=(w,h,shoulder,inset,capsule);
+        // A palette change leaves the active sweep clock untouched, including
+        // the return leg of the open waterfall path.
+        if(!animate||Kind==LightKind.Completed||sweepShape!=geometry)Stop();
+        sweepShape=geometry;
         var path=Track(w,h,shoulder,inset,capsule);
         double length=PathLength=Length(path);
         if(length<8)return;
@@ -235,7 +253,12 @@ internal sealed class UnreadLight : FrameworkElement
         double seconds=capsule?Math.Clamp(length/128,3,7.2):Math.Clamp(length/120,1.85,4.2);
         if(slim)seconds=capsule?2.8:1.55;
         SweepSeconds=seconds;
-        if(animate){
+        if(animate&&sweepClock==null){
+            // Match the initial frame of the replacement clock even before
+            // WPF delivers its first tick on a resized contour.
+            path.GetPointAtFractionLength(progress,out var start,out var tangent);
+            focalPoint.Matrix=new Matrix(tangent.X,tangent.Y,-tangent.Y,tangent.X,start.X,start.Y);
+            if(!capsule&&reverse)progress=2-progress;
             var slide=new MatrixAnimationUsingPath{
                 PathGeometry=path,DoesRotateWithTangent=true,
                 BeginTime=TimeSpan.FromSeconds(-progress*seconds),
@@ -244,7 +267,7 @@ internal sealed class UnreadLight : FrameworkElement
             };
             sweepClock=slide.CreateClock();
             focalPoint.ApplyAnimationClock(MatrixTransform.MatrixProperty,sweepClock);
-        }else{
+        }else if(!animate){
             focalPoint.Matrix=new Matrix(1,0,0,1,w*.5,h-inset);
         }
         Color Tint(double alpha,int r,int g,int b)=>Color.FromArgb((byte)Math.Clamp(Math.Round(alpha*strength),0,255),
@@ -272,6 +295,7 @@ internal sealed class UnreadLight : FrameworkElement
             if(Blending){
                 foreach(var stop in stops)Blend(stop,GradientStop.ColorProperty,stop.Color);
             }else stops.Freeze();
+            if(power==1)liveBand=stops;
             var paint=new RadialGradientBrush(stops){MappingMode=BrushMappingMode.Absolute,
                 Center=new(0,0),GradientOrigin=new(0,0),RadiusX=reach*radius,RadiusY=across,
                 Transform=spot};

@@ -47,7 +47,7 @@ internal partial class Notch
         return b;
     }
     static Button Symbol(string glyph,string label,Action action,Brush? color=null,int size=16,Brush? bg=null,int w=32)
-        =>Btn(Icon(glyph,size,color),action,bg,label,w,w);
+        =>React(Btn(Icon(glyph,size,color),action,bg,label,w,w));
     static TextBox Input(string text,double w,int limit)
         =>new(){Width=w,MaxLength=limit,FontSize=14,Text=text,Background=Muted,BorderThickness=new(0),Padding=new(9,4,6,4),CaretBrush=White,Foreground=White,
             Height=32,VerticalContentAlignment=VerticalAlignment.Center,SelectionBrush=Mint};
@@ -128,8 +128,11 @@ internal partial class Notch
             SnapsToDevicePixels=true,IsHitTestVisible=false};
         RenderOptions.SetBitmapScalingMode(logo,BitmapScalingMode.HighQuality);
         AutomationProperties.SetName(logo,"ChatGPT");
+        taskMark=logo;
         BindBreathing(logo);
-        return Shortcut(logo,16,"打开 ChatGPT",null);
+        var shortcut=Shortcut(logo,16,"打开 ChatGPT",null);
+        DetailTip(shortcut,TaskTip);
+        return shortcut;
     }
     static FrameworkElement TaskProgress()
     {

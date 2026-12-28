@@ -213,10 +213,10 @@ internal partial class Notch
         var iconClock=TestTree(page).OfType<Button>().First(b=>Equals(b.Tag,"AppShortcut"));
         iconClock.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseEnterEvent,Source=iconClock});
         await Task.Delay(225);
-        Expect(!Animate||iconClock.RenderTransform is ScaleTransform {ScaleX:>1.06},"Icon actual hover increases scale");
+        Expect(!Animate||iconClock.RenderTransform.Value.M11>1.06,"Icon actual hover increases scale");
         var press=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Mouse.PreviewMouseDownEvent,Source=iconClock};
         iconClock.RaiseEvent(press);await Task.Delay(130);
-        Expect(!Animate||iconClock.RenderTransform is ScaleTransform {ScaleX:<.97},"Real press visibly compresses icon");
+        Expect(!Animate||iconClock.RenderTransform.Value.M11<.97&&iconClock.RenderTransform.Value.OffsetY>1,"Real press visibly compresses icon");
         var track=music with{SourceAppId="Test.Player",CanSeek=true};
         Each(n=>n.Music(track));hoverView=HoverView.Player;Redraw();
         Expect(seekSurface is {IsHitTestVisible:true}&&progressFill?.Width>0,"Supported player exposes seek bar on hover");
@@ -296,7 +296,7 @@ internal partial class Notch
         prefs.Floating=false;Redraw();
         ApplyCodex(sample);Redraw();
         var shortcut=TestTree(page).OfType<Button>().First(b=>Equals(b.Tag,"AppShortcut"));
-        Expect(shortcut.RenderTransform is ScaleTransform,"Icon responds independently of breathing");
+        Expect(shortcut.RenderTransform is TransformGroup&&((Image)shortcut.Content).RenderTransform.Value.IsIdentity,"Icon responds independently of breathing");
         Notify("倒计时结束","",3);UpdateLayout();
         Expect(glint.Kind==LightKind.Timer&&(!Animate||glint.Blending),"Notification tint blends without changing priority");
         await Task.Delay(330);

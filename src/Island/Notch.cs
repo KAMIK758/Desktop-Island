@@ -76,7 +76,7 @@ internal partial class Notch
         };
         shell.MouseLeftButtonDown+=(_,e)=>{if(!opened){Open(logic.CurrentCard.Info?.Title==TipTitle?View.Messages:View.Home);e.Handled=true;}};
         shell.MouseRightButtonDown+=(_,e)=>{if(!opened){Open(View.Settings);e.Handled=true;}};
-        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){Collapse();e.Handled=true;}};
+        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(scrubbing)CancelScrub();else Collapse();e.Handled=true;}};
         Deactivated+=(_,_)=>{if(!test&&!dragging&&!modal&&opened)Collapse();};
         SetupFileHover();
         tick.Tick+=(_,_)=>Tick();
@@ -90,12 +90,19 @@ internal partial class Notch
         var prev=shape;
         if(!logic.Alerts||logic.Quiet||!DetailHere)ReleaseHold();
         shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
-        PrepareContentFade(prev,motion);
+        bool reuse=alertsOnly&&prev==shape&&(shape==Shape.Peek||shape==Shape.Panel&&view!=View.History);
+        if(!reuse){
+            EndTrackChange();
+            ClearDropFlight();shelfBadge=null;
+            PrepareNumbers(prev,motion);
+            summaryPending=false;
+            pendingHost=null;
+            PrepareContentFade(prev,motion);
+        }else if(pendingMask!=PendingMask)RefreshPendingHost();
         if(shape!=Shape.Peek){HideChoiceFeedback();ResetPreview();}
         double pad=(prefs.Floating||shape==Shape.Panel)&&shape is not (Shape.Bar or Shape.Hidden)?2:0;
         content.Margin=new Thickness(0,pad,0,pad);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
-        bool reuse=alertsOnly&&prev==Shape.Panel&&shape==Shape.Panel&&view!=View.History&&pendingMask==PendingMask;
         pendingMask=PendingMask;
         if(!reuse)ResetHourlyView();
         if(shape==Shape.Hidden){
@@ -107,11 +114,11 @@ internal partial class Notch
         }
         if(!reuse){
             StopBreathing();
-            musicQuotaText=null;musicLogo=null;
+            musicQuotaText=null;musicLogo=taskMark=null;artistSlot=null;durationText=null;
             songParts.Clear();
             clocks.Clear();
             ReleaseSeek();
-            progressFill=null;positionText=null;timeText=null;taskRows=null;taskDetails=null;
+            progressFill=null;positionText=null;timeText=null;taskRows=null;
             page.Child=shape switch {
                 Shape.Panel=>Panel(),Shape.Peek=>Preview(),Shape.Compact=>Compact(),_=>null
             };
@@ -120,8 +127,11 @@ internal partial class Notch
             notices.Child=null;
             Resize(70,prefs.Floating?7:5,motion);return;
         }
-        // Keep the newest notification in place while the preview opens beneath it.
-        bool above=(shape is Shape.Alerts or Shape.Peek)&&logic.Alerts&&!logic.Quiet;
+        // Keep a card already under the pointer where it is. A notice that
+        // arrives *during* a preview grows down, preserving the original hit targets.
+        bool above=(shape==Shape.Alerts||shape==Shape.Peek&&!previewPlayer&&!previewApps&&
+            (prev==Shape.Alerts||prev==Shape.Peek&&content.Children[0]==notices&&notices.Child!=null))
+            &&logic.Alerts&&!logic.Quiet;
         if(above!=(content.Children[0]==notices)){
             content.Children.Remove(notices);content.Children.Insert(above?0:1,notices);
         }
@@ -129,7 +139,6 @@ internal partial class Notch
         bool show=logic.Alerts&&!logic.Quiet&&shape is Shape.Alerts or Shape.Panel or Shape.Peek;
         var crowded=show&&logic.Message!=null;
         if(taskRows!=null)taskRows.MaxHeight=crowded?78:126;
-        if(taskDetails!=null)taskDetails.MaxHeight=crowded?57:76;
         FitHourlyView(show);
         page.Child?.Measure(free);
         var main=page.Child?.DesiredSize??default;
@@ -178,6 +187,7 @@ internal partial class Notch
     {
         var old=media;media=m;mediaAt=Now;
         if(m!=null&&old!=null&&old.Title==m.Title&&old.Artist==m.Artist&&old.Duration==m.Duration&&old.Playing==m.Playing&&old.CanSeek==m.CanSeek&&old.CanToggle==m.CanToggle&&old.CanNext==m.CanNext&&old.CanPrevious==m.CanPrevious&&old.Cover==m.Cover&&old.SourceAppId==m.SourceAppId){UpdateProgress();return;}
+        if(old!=null&&m!=null&&UpdateTrack(old,m))return;
         if(!previewApps&&(!opened||view is View.Home or View.Player or View.Tools))Draw();
     }
     const string WaitTitle="Codex 等待你操作";
@@ -197,9 +207,21 @@ internal partial class Notch
     {
         if(this==leader&&s.Working&&!agent.Working)logic.WorkStarted();
         agent=s;
-        if(SummaryVisible||(!opened&&!peek&&mode!=Mode.Music))Draw();
+        if(SummaryVisible||(!opened&&!peek&&mode!=Mode.Music))RefreshSummary();
         else if(shape==Shape.Compact&&mode==Mode.Music)UpdateMusicQuota();
         else SyncLight();
+    }
+    bool summaryPending;
+    long summaryFirstDeferred;
+    void RefreshSummary(){
+        // Keep a pressed button or slider alive through an unrelated background
+        // refresh. Also give an approaching pointer one short grace interval.
+        bool near=(opened||peek)&&page.IsMouseOver;
+        if(scrubbing||page.IsMouseCaptureWithin||near&&(!summaryPending||Now-summaryFirstDeferred<280)){
+            if(!summaryPending)summaryFirstDeferred=Now;
+            summaryPending=true;SyncLight();return;
+        }
+        Draw();
     }
     void Tick()
     {
@@ -219,7 +241,9 @@ internal partial class Notch
         }
         Each(n=>{
             if(!test)n.PollDesktop();else _=n.Detect();
-            if(n.timeText!=null)n.timeText.Text=timer.Display(DateTimeOffset.Now);
+            if(n.summaryPending)n.RefreshSummary();
+            if(n.checkAt>0&&Now>=n.checkAt+CheckmarkMs)n.SyncCheckmark(n.CurrentLight());
+            if(n.timeText!=null)n.SetNumber(n.timeText,"timer",timer.Display(DateTimeOffset.Now));
             if(n.opened&&n.view==View.Messages)n.RefreshMessageStatus();
             n.UpdateClocks(DateTimeOffset.Now);
             n.UpdateQuietLabels();
@@ -233,7 +257,7 @@ internal partial class Notch
     {
         if(progressFill==null||media==null||media.Duration.TotalSeconds<=0)return;
         double seconds=Math.Clamp(media.Position.TotalSeconds+(media.Playing?(Now-mediaAt)/1000d:0),0,media.Duration.TotalSeconds);
-        if(scrubbing)seconds=scrubFraction*media.Duration.TotalSeconds;
+        if(scrubbing&&!seekAway)seconds=scrubFraction*media.Duration.TotalSeconds;
         progressFill.Width=FullWidth*seconds/media.Duration.TotalSeconds;
         if(positionText!=null)positionText.Text=Format(TimeSpan.FromSeconds(seconds));
     }
@@ -263,6 +287,7 @@ internal partial class Notch
         var ink=QuotaInk(label,week!=null);
         var text=Text(label,compact||week!=null?12.5:13,ink,true,156);
         text.HorizontalAlignment=HorizontalAlignment.Right;
+        DetailTip(text,QuotaTip);
         return text;
     }
     FrameworkElement OverviewQuota(){
@@ -311,10 +336,13 @@ internal partial class Notch
             musicQuotaText=QuotaText(true);
             tail.Children.Add(CompactExtras>80?MarginOf(new Border{Width=1,Height=16,Background=Line},6,0,6):CompactDivider());
             tail.Children.Add(logo);
-            tail.Children.Add(Space(6));tail.Children.Add(musicQuotaText);
+            tail.Children.Add(Space(6));tail.Children.Add(Number(musicQuotaText,"quota"));
         }
         var summary=Split(SongPart(Part.Title,Text(media!.Title,13.5,White,true,180)),tail);
         summary.MaxWidth=Width-2*Shoulder-32-34-CompactExtras-7;
+        // Reserve a consistent title lane so the quota and shortcuts don't
+        // move between a short title and a long one.
+        if(ShowMusicQuota)summary.Width=Math.Min(278,summary.MaxWidth);
         return Row(SongPart(Part.Cover,Cover(media,23)),Space(11),summary);
     }
     void UpdateMusicQuota(){
@@ -323,7 +351,7 @@ internal partial class Notch
         // change the lifetime of the music session. Only remeasure on text changes.
         if(musicLogo!=null&&agent.Working&&breathingLogo==null)BindBreathing(musicLogo);
         if(musicQuotaText!=null&&musicQuotaText.Text!=Quota){
-            musicQuotaText.Text=Quota;
+            SetNumber(musicQuotaText,"quota",Quota);
             musicQuotaText.Foreground=QuotaInk(Quota,false);
             var panel=page.Child!;
             panel.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
@@ -347,12 +375,12 @@ internal partial class Notch
                 taskLabel=Split(taskLabel,MarginOf(clock,6));
                 taskLabel.MaxWidth=170;
             }
-            var summary=Split(taskLabel,Row(CompactDivider(),QuotaText(true)));
+            var summary=Split(taskLabel,Row(CompactDivider(),Number(QuotaText(true),"quota")));
             summary.MaxWidth=Width-2*Shoulder-32-25-CompactExtras-6;
             row=Row(ChatGptIcon(),Space(9),summary);
         }else{
             row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
-            if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Text(w.Temp,14,Gold,true));}
+            if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Temperature(w,14));}
         }
         if(shelf.Files.Count>0)row.Children.Add(MarginOf(ShelfShortcut,8));
         if(logic.Quiet)row.Children.Add(MarginOf(Icon("\uE708",12,Grey),10));
@@ -379,7 +407,8 @@ internal partial class Notch
             var s=card.Info!;
             if(ReferenceEquals(s,logic.TaskDone)){
                 bool reply=s.Title.EndsWith("已回复")||s.Title==TipTitle;
-                p.Children.Add(Row(Icon(reply?"\uE8F2":"\uE73E",16,Mint),Space(9),Text(s.Title+(s.Count>1?$" ×{s.Count}":""),13,Mint,true),Space(10),Text(s.Body,13,White,false,p.Width-153)));
+                FrameworkElement badge=card.Light==LightKind.Completed?CompletionBadge():Icon(reply?"\uE8F2":"\uE73E",16,Mint);
+                p.Children.Add(Row(badge,Space(9),Text(s.Title+(s.Count>1?$" ×{s.Count}":""),13,Mint,true),Space(10),Text(s.Body,13,White,false,p.Width-153)));
             }else if(card.Light==LightKind.Timer){
                 p.Children.Add(Row(Icon("\uE916",17,Coral),Space(10),Text("倒计时结束",13,Coral,true)));
             }else if(card.Light==LightKind.Waiting){
