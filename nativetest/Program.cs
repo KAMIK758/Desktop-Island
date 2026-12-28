@@ -212,15 +212,17 @@ static partial class Integration
             bool pending=args.Length==2&&args[1]=="--pending";
             bool privacy=args.Length==2&&args[1]=="--privacy";
             bool waterHit=args.Length==2&&args[1]=="--water-hit";
+            bool snip=args.Length==2&&args[1]=="--snip";
             bool sensors=args.Length==2&&args[1]=="--sensors";
             bool shortcuts=args.Length==2&&args[1] is "--lookup" or "--activate-running";
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(privacy||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist")Call(win,"PrepareDisplayCheck");
+            if(snip||privacy||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist")Call(win,"PrepareDisplayCheck");
             win.Loaded+=async(_,_)=>{
                 try {
                     if(args.Length==2&&args[1]=="--water-motion")await WaterMotion(win,assembly);
+                    else if(snip)await SnipProbe(win,assembly);
                     else if(waterHit)await WaterHitProbe(win,assembly);
                     else if(privacy)await PrivacyProbe(win,assembly);
                     else if(sensors)await SensorProbe(assembly);

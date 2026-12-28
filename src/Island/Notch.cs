@@ -152,7 +152,7 @@ internal partial class Notch
     }
     void Open(View which)
     {
-        if(closing)return;
+        if(closing||leader.snipping)return;
         Each(n=>{if(n!=this&&n.opened&&!n.modal&&!n.dragging)n.CollapseCore(false);});
         opened=true;peek=false;hover.Stop();leave.Stop();
         ResetPanelLeave();

@@ -91,9 +91,9 @@ internal partial class Notch
         else if(mode==Mode.Weather){
             var w=Current;
             var label=Text(WeatherLabel,14,White,true);
-            if(w==null)body=Row(WeatherArt(null,35),Space(12),Stack(label,Space(0,3),
-                Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,171)));
-            else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),Temperature(w,18)),w);
+            if(w==null)body=Split(Row(WeatherArt(null,35),Space(12),Stack(label,Space(0,3),
+                Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,171))),SnipButton());
+            else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),PreviewTemperature(w,18)),w);
         }else{
             // Keep the overview's existing read-only music summary. Only
             // the dedicated player view has transport buttons.

@@ -15,7 +15,7 @@ internal partial class Notch
             // Set damping from the desired *first* excursion. Clamping the
             // position instead would create a shelf at the point of rebound.
             ratio=distance<.2?0:Math.Min(.078,overshoot/distance);
-            blend=.19+.41*Ease((distance-45)/218);
+            blend=.28+.41*Ease((distance-45)/218);
             decay=ratio>0?-Math.Log(ratio):0;
             peak=duration*peakFraction;
             // Retargeting keeps the incoming tangent for a few frames, but
@@ -36,6 +36,13 @@ internal partial class Notch
                 // Closed-form underdamped step. A smooth taper removes the
                 // residual second ripple with zero terminal position error.
                 double x=ms/peak;
+                // Ease into the first few frames without delaying the peak.
+                // The time correction and its first two derivatives vanish
+                // at the turn. Carry remains in real time on a reversal.
+                if(x<1){
+                    double left=1-x;
+                    x*=1-.225*left*left*left;
+                }
                 var (sin,cos)=Math.SinCos(Math.PI*x);
                 rest=Math.Exp(-decay*x)*(cos+decay/Math.PI*sin);
                 // Long collapses otherwise cross most of the screen in just
@@ -76,16 +83,16 @@ internal partial class Notch
         double travel=Math.Sqrt(Math.Clamp(dy/260d,0,1));
         bool preview=shape==Shape.Peek;
         bool intentional=shape==Shape.Panel&&!receivingDrop;
-        double openedMs=intentional?285+78*travel:preview?251+76*travel:240+68*travel;
+        double openedMs=intentional?293+79*travel:preview?263+76*travel:245+68*travel;
         motionMs=reveal?(next.Visible==0?155:218):
-            stretch?(int)Math.Round(grow?openedMs:232+72*travel):
+            stretch?(int)Math.Round(grow?openedMs:241+74*travel):
             (int)Math.Round(182+73*Math.Sqrt(Math.Clamp(dx/190d,0,1)));
         double bounceX=reveal?0:Math.Min(dx*(stretch&&grow&&intentional?.045:.026),intentional?5.1:3.2);
         double bounceY=stretch?(grow?(intentional?Math.Min(7.9,dy*.067):Math.Min(3.2,dy*.038)):
             Math.Min(Math.Min(2.8,next.Height*.082),dy*.04)):0;
         if(reveal&&next.Visible==1)bounceY=Math.Min(2.7,dy*.034);
-        horizontal=new(from.Width,next.Width,motionMs,stretch?(grow?.525:.645):.575,bounceX,vx);
-        vertical=new(from.Height,next.Height,motionMs,grow?(intentional?.605:.636):.607,bounceY,vy);
+        horizontal=new(from.Width,next.Width,motionMs,stretch?(grow?.548:.653):.585,bounceX,vx);
+        vertical=new(from.Height,next.Height,motionMs,grow?(intentional?.613:.636):.619,bounceY,vy);
     }
     Outline SampleOutline(double t){
         if(t<=0)return start;

@@ -41,7 +41,7 @@ internal partial class Notch
     }
     void SyncDisplays(bool force)
     {
-        if(leader!=this||closing)return;
+        if(leader!=this||closing||snipping)return;
         var screens=Forms.Screen.AllScreens.OrderByDescending(d=>d.Primary).ThenBy(d=>d.DeviceName).ToArray();
         if(screens.Length==0)return;
         var signature=string.Join("|",screens.Select(s=>$"{s.DeviceName}:{s.Bounds}:{s.WorkingArea}:{s.Primary}"));

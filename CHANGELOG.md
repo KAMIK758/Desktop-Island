@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.4.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.1) · 框选截图
+
+- 天气行加入截图键，开始框选前隐藏各屏灵动岛，松开后把选区复制到剪贴板。
+- 关闭麦克风、摄像头和截图键的悬停文字，保留无障碍名称。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.4.1) · [与 v1.4.0 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.4.0...v1.4.1)
+
 ## [v1.4.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.0) · 设备状态水滴
 
 - 麦克风、摄像头被使用时在右侧提示，两者同时使用时水滴向右延展。

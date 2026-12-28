@@ -73,27 +73,27 @@ internal partial class Notch
         if(!fade)return;
         int id=++fadeId;
         bool opening=shape==Shape.Panel||shape==Shape.Peek&&previous!=Shape.Panel;
-        int duration=swapping?174:opening?186:158;
+        int duration=swapping?178:opening?190:167;
         if(wasSummary&&page.Child is {} child&&page.ActualWidth>0){
             outgoing.Margin=new Thickness(0,Math.Max(0,origin.Y),0,0);
             outgoing.Width=page.ActualWidth;outgoing.Height=page.ActualHeight;
             page.Child=null;
             outgoing.Child=child;outgoing.Visibility=Visibility.Visible;
-            var fadeOut=new DoubleAnimation(oldAlpha,0,TimeSpan.FromMilliseconds(swapping?102:90)){
+            var fadeOut=new DoubleAnimation(oldAlpha,0,TimeSpan.FromMilliseconds(swapping?115:105)){
                 EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}
             };
             outgoing.BeginAnimation(OpacityProperty,fadeOut);
             if(resizing&&sources==null)exitOffset.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(0,opening?3:-5,TimeSpan.FromMilliseconds(100)){
+                new DoubleAnimation(0,opening?2.5:-4,TimeSpan.FromMilliseconds(110)){
                     EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});
         }
         // The two curves overlap through their midpoint. Text stays at
         // its native DPI while the first few pixels follow the moving edge.
         var fadeIn=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
         fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(returned,TimeSpan.Zero));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(returned+(1-returned)*.38,
-            TimeSpan.FromMilliseconds(swapping?55:49),new KeySpline(.4,0,.75,.6)));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(duration),new KeySpline(.23,.56,.34,1)));
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(returned+(1-returned)*.46,
+            TimeSpan.FromMilliseconds(swapping?57:52),new KeySpline(.36,0,.71,.59)));
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(duration),new KeySpline(.20,.64,.37,1)));
         fadeIn.Completed+=(_,_)=>{if(fadeId==id)StopContentFade();};
         page.BeginAnimation(OpacityProperty,fadeIn);
         if(sources!=null)LinkSong(sources,duration);
@@ -102,7 +102,7 @@ internal partial class Notch
     static DoubleAnimationUsingKeyFrames SettleOffset(double distance,int ms){
         var move=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
         move.KeyFrames.Add(new DiscreteDoubleKeyFrame(distance,TimeSpan.Zero));
-        move.KeyFrames.Add(new SplineDoubleKeyFrame(-distance*.085,TimeSpan.FromMilliseconds(ms*.66),new KeySpline(.25,.32,.27,1)));
+        move.KeyFrames.Add(new SplineDoubleKeyFrame(-distance*.07,TimeSpan.FromMilliseconds(ms*.68),new KeySpline(.28,.07,.30,1)));
         move.KeyFrames.Add(new SplineDoubleKeyFrame(0,TimeSpan.FromMilliseconds(ms),new KeySpline(.33,0,.32,1)));
         return move;
     }

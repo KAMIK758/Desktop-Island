@@ -115,7 +115,7 @@ internal partial class Notch
         if(logic.Message!=null){
             var cursor=System.Windows.Forms.Cursor.Position;
             var point=new Point(cursor.X,cursor.Y);
-            pause=members.Any(n=>n.initialized&&!n.closing&&n.IsVisible&&n.notices.Child!=null&&
+            pause=snipping||members.Any(n=>n.initialized&&!n.closing&&n.IsVisible&&n.notices.Child!=null&&
                 n.OverInteractiveArea(n.PointFromScreen(point)));
         }
         if(pause==logic.Paused)return;

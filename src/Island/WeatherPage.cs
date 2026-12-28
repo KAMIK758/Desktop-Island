@@ -63,7 +63,7 @@ internal partial class Notch
         var w=Current;
         var details=Row(WeatherArt(w,24,interactive),Space(9),Text(WeatherLabel,13,White,true));
         if(!interactive&&w!=null)
-            return ForecastOnHover(Split(details,Temperature(w,15)),w);
+            return ForecastOnHover(Split(details,PreviewTemperature(w,15)),w);
         if(w!=null){
             details.Children.Add(Space(9));
             details.Children.Add(Temperature(w,15));
@@ -73,6 +73,7 @@ internal partial class Notch
         var city=Text(prefs.Place?.Label??"点击选择城市",12.5,Grey);
         city.TextAlignment=TextAlignment.Right;
         FrameworkElement row=city;
+        if(!interactive)row=Split(city,MarginOf(SnipButton(),8));
         if(interactive){
             if(prefs.Place==null)return Split(details,Btn(Text("选择城市",12,Gold),()=>Go(View.Location),Muted));
             city.ToolTip=prefs.Place.Label;

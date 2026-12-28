@@ -32,19 +32,21 @@ internal partial class Notch
                 return e.Handled;
             }
             IEnumerable<Button> Keys()=>Tree(n.page).OfType<Button>().Where(b=>b.Tag is not "AppShortcut");
+            bool OnlySnip()=>Keys().ToArray() is [var snip]&&AutomationProperties.GetAutomationId(snip)=="RegionSnip"
+                &&snip.IsEnabled&&!snip.Focusable&&snip.ToolTip==null;
             Button Key(string label)=>Keys().Single(b=>AutomationProperties.GetName(b)==label);
             void Press(string name)=>Key(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             bool Has(string text)=>Tree(n.page).OfType<TextBlock>().Any(t=>t.Text.Contains(text));
             bool PlayerPreview()=>n.peek&&n.previewPlayer&&!n.opened&&n.shape==Shape.Peek;
             n.desktop=Desktop.Normal;n.peek=true;n.Agent(work);n.Music(null);Redraw();
-            Check(!Has("此窗口")&&!Has("中键切为")&&!Keys().Any(),"No footer or unused control row");
+            Check(!Has("此窗口")&&!Has("中键切为")&&OnlySnip(),"Overview has only the weather-row snip control, no footer or player controls");
             Check(Wheel(120)&&n.previewApps&&Key("添加常用应用").IsEnabled&&!n.opened,"Wheel up works even without a player");
             var appsBody=n.page.Child;
             Check(Wheel(120)&&appsBody==n.page.Child,"Same direction does not cycle");
             Check(Wheel(-120)&&PlayerPreview()&&Has("未连接"),"Wheel down reports disconnected player");
             n.peek=false;Redraw();n.peek=true;
             n.Music(song);Redraw();
-            Check(!Keys().Any()&&Has(song.Title)&&Has(work.Quota)&&Has("18°C"),"Existing overview, without new transport row");
+            Check(OnlySnip()&&Has(song.Title)&&Has(work.Quota)&&Has("18°C"),"Overview retains weather, snip and quota without transport row");
             Check(Wheel(-120)&&PlayerPreview()&&Has(song.Title)&&n.progressFill!=null,"Wheel down shows player with progress");
             Check(Keys().Count()==3&&Keys().All(b=>b.IsEnabled&&!b.Focusable),"Three available non-focusing controls");
             Check(peers.Where(p=>p!=n).All(p=>!p.previewPlayer),"Other monitors unaffected");
@@ -86,7 +88,7 @@ internal partial class Notch
             Check(Wheel(-120,n.page)&&PlayerPreview()&&n.notices.Child!=null,"Wheel above message list still switches");
             logic.Clear();n.peek=false;Redraw();
             n.peek=true;Redraw();
-            Check(!n.previewPlayer&&Has(work.Quota)&&!Keys().Any(),"New hover resets to overview");
+            Check(!n.previewPlayer&&Has(work.Quota)&&OnlySnip(),"New hover returns to overview with one snip button");
             n.prefs.Launch.AddRange(Enumerable.Range(1,10).Select(i=>@"Z:\IslandTest\应用"+i+".exe"));
             Check(Wheel(120)&&n.previewApps&&n.favoritePage==0,"Favorites with entries");
             Redraw();

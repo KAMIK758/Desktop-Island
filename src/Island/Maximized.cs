@@ -112,7 +112,7 @@ internal partial class Notch
     }
     // Headless checks must ignore the user's pointer. The visible native
     // integration probe uses the same input path as the installed window.
-    bool HoverEnabled=>!test||screenCheck&&Opacity>0;
+    bool HoverEnabled=>!leader.snipping&&(!test||screenCheck&&Opacity>0);
     bool Hovering()=>surface.IsMouseOver||OverEdge(Forms.Cursor.Position);
     void UpdateEdge(double width){
         // Only bridge the gap straight above the visible capsule. No side or

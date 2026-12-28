@@ -110,6 +110,7 @@ internal partial class Notch : Window
     void StopHost()
     {
         closing=true;
+        selection?.Cancel();
         captureMonitor?.Dispose();water.Stop();
         hourlyDelay?.Stop();
         checkmarkClock?.Stop();
@@ -166,7 +167,7 @@ internal partial class Notch : Window
     Desktop Detect()=>InspectDesktop(out _);
     void PollDesktop()
     {
-        if(!initialized||closing||modal||dragging||receivingDrop)return;
+        if(!initialized||closing||leader.snipping||modal||dragging||receivingDrop)return;
         if(opened){
             bool pressed=MouseDownAnywhere();
             if(!outsideDown&&pressed&&!PanelBusy&&!PointerOnPanel())Collapse();

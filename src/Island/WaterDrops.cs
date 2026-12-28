@@ -56,8 +56,7 @@ internal partial class Notch
             button.RenderTransform=position;
             button.IsHitTestVisible=false;
             button.Visibility=Visibility.Hidden;
-            ToolTipService.SetInitialShowDelay(button,340);
-            ToolTipService.SetShowOnDisabled(button,true);
+            ToolTipService.SetIsEnabled(button,false);
             button.Click+=(_,e)=>{
                 e.Handled=true;
                 if(button.IsHitTestVisible&&button.IsEnabled&&mode==Mode.Menu)Request?.Invoke(camera);
@@ -82,10 +81,7 @@ internal partial class Notch
                 $"{label}{detail} · {action}全部 {state.Total} 个{label}";
             if(state.Active&&state.Blocked>0)title+="（仍被占用）";
             if(camera&&!busy&&state.CanChange)title+="\n需要 Windows 管理员许可";
-            if(!Equals(target.ToolTip,title)){
-                target.ToolTip=title;
-                AutomationProperties.SetName(target,title);
-            }
+            if(AutomationProperties.GetName(target)!=title)AutomationProperties.SetName(target,title);
             target.IsEnabled=state.CanChange&&!busy;
         }
 
@@ -107,7 +103,7 @@ internal partial class Notch
         public static readonly DependencyProperty ProgressProperty=DependencyProperty.Register(
             "Progress",typeof(double),typeof(WaterDrops),new PropertyMetadata(1d,(d,e)=>((WaterDrops)d).MoveTo((double)e.NewValue)));
         static DependencyProperty InkProperty(string name)=>DependencyProperty.Register(
-            name,typeof(double),typeof(WaterDrops),new PropertyMetadata(0d,(d,e)=>((WaterDrops)d).Paint()));
+            name,typeof(double),typeof(WaterDrops),new PropertyMetadata(0d,(d,e)=>((WaterDrops)d).QueuePaint()));
         static readonly DependencyProperty MicHover=InkProperty("MicHover"),CamHover=InkProperty("CamHover"),
             MicBlock=InkProperty("MicBlock"),CamBlock=InkProperty("CamBlock"),
             MicUse=InkProperty("MicUse"),CamUse=InkProperty("CamUse");
@@ -149,13 +145,13 @@ internal partial class Notch
                 BeginAnimation(ProgressProperty,null);
                 MoveTo(1);return;
             }
-            int ms=next==Mode.Menu?365:next==Mode.Empty?274:before==Mode.Menu?310:before==Mode.Empty?325:248;
+            int ms=next==Mode.Menu?362:next==Mode.Empty?281:before==Mode.Menu?316:before==Mode.Empty?331:258;
             var dest=poses[(int)mode];
             for(int i=0;i<axes.Length;i++){
                 double delta=Math.Abs(dest[i]-live[i]);
-                double delay=(i is X2 or R2 or CamSize)&&next==Mode.Menu ? .085 : 0;
+                double delay=(i is X2 or R2 or CamSize)&&next==Mode.Menu ? .07 : 0;
                 double bump=i==Menu||next==Mode.Empty?0:Math.Min(i is X or X2?2.9:1.2,delta*.063);
-                axes[i]=new SpringAxis(live[i],dest[i],ms,.555+delay,bump,axes[i].Speed(progress));
+                axes[i]=new SpringAxis(live[i],dest[i],ms,.58+delay,bump,axes[i].Speed(progress));
             }
             BeginAnimation(ProgressProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){FillBehavior=FillBehavior.Stop},
                 HandoffBehavior.SnapshotAndReplace);
@@ -165,11 +161,26 @@ internal partial class Notch
             progress=t;
             var end=poses[(int)mode];
             for(int i=0;i<live.Length;i++)live[i]=t>=1?end[i]:axes[i].At(t);
-            Paint();
+            if(t<=0||t>=1)PaintNow();else QueuePaint();
         }
         internal void Follow(double x,double y,double h,double opacity){
             edge=x;top=y;height=h;shown=opacity;
-            if(mode!=Mode.Empty||progress<1||!Near.IsEmpty)Paint();
+            if(mode==Mode.Empty&&progress==1&&Near.IsEmpty)return;
+            if(progress<1)QueuePaint();else PaintNow();
+        }
+        // Shell, satellites and hover ink have independent clocks. Sample
+        // them together just before the compositor presents this frame.
+        bool queued;
+        void QueuePaint(){
+            if(queued||stopped)return;
+            if(!IsLoaded){Paint();return;}
+            queued=true;
+            CompositionTarget.Rendering+=PaintFrame;
+        }
+        void PaintFrame(object? sender,EventArgs args)=>PaintNow();
+        void PaintNow(){
+            if(queued){CompositionTarget.Rendering-=PaintFrame;queued=false;}
+            Paint();
         }
         static bool Inside(Rect rect,Point p){
             if(rect.IsEmpty)return false;
@@ -185,6 +196,7 @@ internal partial class Notch
         }
         internal void Stop(){
             stopped=true;
+            if(queued){CompositionTarget.Rendering-=PaintFrame;queued=false;}
             foreach(var key in new[]{ProgressProperty,MicHover,CamHover,MicUse,CamUse,MicBlock,CamBlock})BeginAnimation(key,null);
             Request=null;
         }
