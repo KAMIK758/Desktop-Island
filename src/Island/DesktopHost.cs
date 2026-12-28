@@ -48,7 +48,7 @@ internal partial class Notch : Window
     Forms.ToolStripMenuItem? quietItem;
     bool hotOk, moving, initialized, closing, modal, outsideDown;
     readonly DispatcherTimer tick=new(){Interval=TimeSpan.FromMilliseconds(400)};
-    readonly DispatcherTimer hover=new(){Interval=TimeSpan.FromMilliseconds(250)};
+    readonly DispatcherTimer hover=new(){Interval=TimeSpan.FromMilliseconds(100)};
     readonly DispatcherTimer expiry=new();
     static long Now=>Environment.TickCount64;
     static readonly string[] Keys={"Ctrl + Alt + D","Ctrl + Alt + I","Ctrl + Alt + M","关闭"};

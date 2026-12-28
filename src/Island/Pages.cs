@@ -37,7 +37,12 @@ internal partial class Notch
             View.Shelf=>ShelfPage(),View.Clipboard=>ClipboardPage(),View.Tools=>ToolsPage(),View.Settings=>SettingsPage(),View.Location=>LocationPage(),View.Player=>Player(),View.Messages=>MessagesPage(),
             _=>main switch {Mode.Music=>Player(),Mode.Codex=>Tasks(),_=>WeatherPage()}
         };
-        p.Children.Add(body);p.Children.Add(Divider());
+        p.Children.Add(body);
+        if(selected==View.Home){
+            if(main!=Mode.Codex&&agent.Running){p.Children.Add(Divider());p.Children.Add(CodexSummary());}
+            if(main!=Mode.Weather){p.Children.Add(Divider());p.Children.Add(WeatherSummary(true));}
+        }
+        p.Children.Add(Divider());
         var nav=Row();
         foreach(var (id,name) in new[]{(View.Home,label),(View.Shelf,"暂存"+(shelf.Files.Count>0?$" {shelf.Files.Count}":"")),(View.Clipboard,"剪贴板"),(View.Tools,"工具")}){
             if(nav.Children.Count>0)nav.Children.Add(Space(4));
@@ -47,6 +52,7 @@ internal partial class Notch
         p.Children.Add(nav);
         return MarginOf(p,20,10,20,14);
     }
+    ScrollViewer? taskRows,taskDetails;
     FrameworkElement Tasks()
     {
         var list=Stack();
@@ -59,12 +65,14 @@ internal partial class Notch
                 text.ToolTip=t;
                 rows.Children.Add(MarginOf(Row(Text($"{k+1:00}",12,Mint,true),Space(12),text),0,3,0,4));
             }
-            list.Children.Add(MarginOf(Box(Scroll(rows,126)),0,12));
+            taskRows=Scroll(rows,126);
+            list.Children.Add(MarginOf(Box(taskRows),0,12));
         }
         string detail=agent.QuotaDetail;
         if(!string.IsNullOrWhiteSpace(detail)){
             var sub=Text("",12,Grey);sub.Text=detail;sub.TextWrapping=TextWrapping.Wrap;sub.LineHeight=19;
-            list.Children.Add(MarginOf(Scroll(sub,76),0,10,0,2));
+            taskDetails=Scroll(sub,76);
+            list.Children.Add(MarginOf(taskDetails,0,10,0,2));
         }
         if(media!=null&&media.Playing==false)list.Children.Add(ResumeRow());
         return list;
@@ -238,7 +246,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.1",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.1.1",12,Grey),0,8,0,5));
         return p;
     }
 }

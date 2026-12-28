@@ -1,4 +1,4 @@
-灵动岛 Desktop Island  1.1.0  ·  Windows 11 x64
+灵动岛 Desktop Island  1.1.1  ·  Windows 11 x64
 本文件与同一发布页中的 Desktop-Island-win-x64.exe 配套。
 
 请先验证来源
@@ -31,5 +31,5 @@
   不要仅凭证书名称删除证书。升级不会自动移除其他版本的证书。
 
 源码与许可
-  https://github.com/KAMIK758/Desktop-Island/tree/v1.1.0
+  https://github.com/KAMIK758/Desktop-Island/tree/v1.1.1
   项目源码按 GNU GPL 第 3 版（GPL-3.0-only）提供。第三方组件参见 THIRD_PARTY.md。

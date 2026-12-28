@@ -25,11 +25,12 @@ internal partial class Notch
     static Border Divider()=>new(){Height=1,Background=Line,Margin=new(0,10,0,8)};
     static StackPanel Stack(params UIElement[] elements){var p=new StackPanel();foreach(var e in elements)p.Children.Add(e);return p;}
     static StackPanel Row(params UIElement[] elements){var p=Stack(elements);p.Orientation=Orientation.Horizontal;p.VerticalAlignment=VerticalAlignment.Center;return p;}
-    static Grid Split(UIElement start,UIElement end)
+    static Grid Split(UIElement start,UIElement end,bool fitStart=false)
     {
         var p=new Grid();
-        p.ColumnDefinitions.Add(new());
-        p.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var stretch=new GridLength(1,GridUnitType.Star);
+        p.ColumnDefinitions.Add(new(){Width=fitStart?GridLength.Auto:stretch});
+        p.ColumnDefinitions.Add(new(){Width=fitStart?stretch:GridLength.Auto});
         Grid.SetColumn(end,1);p.Children.Add(start);p.Children.Add(end);
         return p;
     }

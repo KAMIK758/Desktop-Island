@@ -63,7 +63,7 @@ internal partial class Notch
         shell.Children.Add(content);content.Children.Add(page);content.Children.Add(notices);
         content.HorizontalAlignment=HorizontalAlignment.Center;content.VerticalAlignment=VerticalAlignment.Top;
         shell.SizeChanged+=(_,_)=>ClipNotch();
-        shell.MouseEnter+=(_,_)=>{leave.Stop();if(!opened&&!test)hover.Start();};
+        shell.MouseEnter+=(_,_)=>{leave.Stop();if(!opened&&!peek&&!test)hover.Start();};
         shell.MouseLeave+=(_,_)=>{hover.Stop();if(!opened&&peek&&!test)leave.Start();};
         leave.Tick+=(_,_)=>{leave.Stop();if(!shell.IsMouseOver&&!opened){peek=false;Draw();}};
         hover.Tick+=(_,_)=>{hover.Stop();if(!opened && shell.IsMouseOver){peek=true;Draw();}};
@@ -129,16 +129,21 @@ internal partial class Notch
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
         bool reuse=alertsOnly && prev==Shape.Panel && shape==Shape.Panel;
         if(!reuse){
-            progressFill=null;positionText=null;timeText=null;
+            progressFill=null;positionText=null;timeText=null;taskRows=null;taskDetails=null;
             page.Child=shape switch {
                 Shape.Panel=>Panel(),Shape.Peek=>Preview(),Shape.Compact=>Compact(),_=>null
             };
         }
-        notices.Child=logic.Alerts&&!logic.Quiet && shape is Shape.Alerts or Shape.Panel?NoticeList():null;
+        notices.Child=logic.Alerts&&!logic.Quiet && shape is Shape.Alerts or Shape.Panel or Shape.Peek?NoticeList():null;
         if(shape==Shape.Hidden){lastW=lastH=0;return;}
         if(shape==Shape.Bar){Resize(70,5,motion);return;}
         var free=new Size(double.PositiveInfinity,double.PositiveInfinity);
-        page.Child?.Measure(free);notices.Child?.Measure(free);
+        notices.Child?.Measure(free);
+        // Reserve room for simultaneous notifications without hiding the weather row or resetting the task list.
+        var crowded=notices.Child?.DesiredSize.Height>94;
+        if(taskRows!=null)taskRows.MaxHeight=crowded?78:126;
+        if(taskDetails!=null)taskDetails.MaxHeight=crowded?57:76;
+        page.Child?.Measure(free);
         var main=page.Child?.DesiredSize??default;var extra=notices.Child?.DesiredSize??default;
         var size=new Size(Math.Max(main.Width,extra.Width),main.Height+extra.Height);
         Resize(Math.Max(size.Width,shape==Shape.Compact?124:0),size.Height,motion);
@@ -186,7 +191,7 @@ internal partial class Notch
     void Agent(CodexState s)
     {
         agent=s;
-        if(!prefs.PinWeather&&mode!=Mode.Music&&(!opened||view==View.Home))Draw();
+        if(SummaryVisible||(!opened&&!prefs.PinWeather&&mode!=Mode.Music))Draw();
     }
     void Tick()
     {
@@ -227,6 +232,7 @@ internal partial class Notch
         var earliest=new[]{logic.Message,logic.Status,logic.TaskDone}.Where(z=>z!=null).Min(z=>z!.Until);
         expiry.Interval=TimeSpan.FromMilliseconds(Math.Max(10,earliest-Now));expiry.Start();
     }
+    bool SummaryVisible=>peek||(opened&&view is View.Home or View.Player);
     string TaskLabel=>agent.Titles.Length>0?agent.Titles[0]:(!agent.Connected?"任务状态暂不可用":agent.Status=="暂无任务"?"暂无 Codex 任务":agent.Status);
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
     string WeatherLabel=>Current==null?(prefs.Place==null?"设置天气":leader.weatherBusy?"正在更新":"天气暂不可用"):Current.Name;
@@ -248,13 +254,33 @@ internal partial class Notch
     }
     FrameworkElement Preview()
     {
-        var name=mode==Mode.Codex?TaskLabel:mode==Mode.Music?media!.Title:WeatherLabel;
-        var sub=mode==Mode.Music?(string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist):mode==Mode.Codex?(agent.Titles.Length>0?$"Codex  ·  {agent.Titles.Length} 项  ·  {agent.Status}":"Codex"):prefs.Place?.Label??"点击选择城市";
-        FrameworkElement left=mode==Mode.Music?Cover(media,38):mode==Mode.Weather?WeatherArt(Current,35):Busy(agent.Status=="正在执行");
-        var right=mode==Mode.Music?Wave():mode==Mode.Codex?Text(Quota,12.5,Mint,true,126):Text(Current?.Temp??"",18,Gold,true);
-        var row=Split(Row(left,Space(12),Stack(Text(name,14,White,true,mode==Mode.Codex?150:184),Space(0,3),Text(sub,12,Grey,false,172))),right);
-        row.Width=mode==Mode.Codex?310:278;
-        return MarginOf(row,20,11,20,15);
+        if(mode==Mode.Weather){
+            var weather=Split(Row(WeatherArt(Current,35),Space(12),Stack(Text(WeatherLabel,14,White,true),
+                Space(0,3),Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,176))),Text(Current?.Temp??"",18,Gold,true));
+            var block=Stack(weather);
+            if(agent.Running){block.Children.Add(Divider());block.Children.Add(CodexSummary());}
+            block.Width=agent.Running?FullWidth:286;
+            return MarginOf(block,20,11,20,15);
+        }
+        var p=Stack();p.Width=FullWidth;
+        if(mode==Mode.Music){
+            var artist=string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist;
+            p.Children.Add(Split(Row(Cover(media,38),Space(12),Stack(Text(media.Title,14,White,true,252),
+                Space(0,3),Text(artist,12,Grey,false,252))),Wave()));
+            p.Children.Add(Divider());
+        }
+        if(agent.Running){p.Children.Add(CodexSummary());p.Children.Add(Divider());}
+        p.Children.Add(WeatherSummary(false));
+        return MarginOf(p,20,11,20,14);
+    }
+    FrameworkElement CodexSummary()
+    {
+        var sub=agent.Titles.Length>0?$"Codex  ·  {agent.Titles.Length} 项  ·  {agent.Status}":"Codex";
+        var title=Text(TaskLabel,14,White,true);
+        if(opened)title.ToolTip=TaskLabel;
+        var lines=Stack(title,Space(0,3),Text(sub,12,Grey));
+        var left=Split(MarginOf(lines,0,0,10),Text(Quota,13,Mint,true,148));
+        return Split(MarginOf(Busy(agent.Status=="正在执行"),0,0,10),left,fitStart:true);
     }
     FrameworkElement NoticeList()
     {

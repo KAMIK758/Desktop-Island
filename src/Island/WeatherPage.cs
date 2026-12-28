@@ -11,7 +11,7 @@ internal partial class Notch
     Place[]? matches;
     Reading? Current=>prefs.Cached?.Fresh(prefs.Place,DateTimeOffset.Now)==true?prefs.Cached:null;
     void WeatherChanged(){
-        Each(n=>{if((n.mode==Mode.Weather&&(!n.opened||n.view==View.Home))||(n.opened&&n.view==View.Location))n.Draw();});
+        Each(n=>{if(n.SummaryVisible||(n.opened?n.view==View.Location:n.mode==Mode.Weather))n.Draw();});
     }
     void SetPlace(Place p){
         leader.weatherRequest++;searchId++;leader.weatherBusy=false;leader.offline=false;
@@ -57,6 +57,26 @@ internal partial class Notch
             cityNotice=matches.Length==0?"没有找到，试试省略市、县等后缀。":"";
         }catch{if(id==searchId)cityNotice="搜索暂不可用，请稍后重试或选常用城市。";}
         if(opened&&view==View.Location&&id==searchId)Draw();
+    }
+    FrameworkElement WeatherSummary(bool interactive)
+    {
+        var w=Current;
+        var details=Row(WeatherArt(w,24),Space(9),Text(WeatherLabel,13,White,true));
+        if(w!=null){
+            details.Children.Add(Space(9));
+            details.Children.Add(Text(w.Temp,15,Gold,true));
+        }
+        if(leader.weatherBusy||leader.offline&&w!=null)
+            details.Children.Add(MarginOf(Text(leader.weatherBusy?"刷新中":"离线缓存",11.5,Grey),9));
+        var city=Text(prefs.Place?.Label??"点击选择城市",12.5,Grey);
+        city.TextAlignment=TextAlignment.Right;
+        FrameworkElement row=city;
+        if(interactive){
+            if(prefs.Place==null)return Split(details,Btn(Text("选择城市",12,Gold),()=>Go(View.Location),Muted));
+            city.ToolTip=prefs.Place.Label;
+            row=Split(city,MarginOf(Symbol("\uE72C","刷新天气",async()=>await RefreshWeather(),Grey,14,Muted,27),9));
+        }
+        return Split(MarginOf(details,0,0,12),row,fitStart:true);
     }
     FrameworkElement WeatherPage()
     {

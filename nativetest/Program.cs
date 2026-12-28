@@ -127,14 +127,19 @@ static class Integration
         var bj=assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null) as Array;
         var place=bj!.GetValue(0);
         object New(string type,params object?[] values)=>Activator.CreateInstance(assembly.GetType("Island."+type)!,values)!;
-        prefs.GetType().GetProperty("Place")!.SetValue(prefs,place);
-        prefs.GetType().GetProperty("Cached")!.SetValue(prefs,New("Reading",place,DateTimeOffset.Now,2,18,true));
+        void Weather(object? city){
+            prefs.GetType().GetProperty("Place")!.SetValue(prefs,city);
+            prefs.GetType().GetProperty("Cached")!.SetValue(prefs,New("Reading",city,DateTimeOffset.Now,2,18,true));
+        }
+        Weather(place);
         Go("Home");Image(win,shell,"forecast");
         Call(win,"Pin",true,true);Image(win,shell,"pinned");
         Call(win,"Pin",false,true);Call(win,"Collapse");Image(win,shell,"weather");
-        var sample=New("CodexState",true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",new[]{"整理装配图纸与明细表","导出本周复习资料"},true);
+        object Tasks(string first)=>New("CodexState",true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",new[]{first,"导出本周复习资料"},true);
+        var sample=Tasks("整理装配图纸与明细表");
         Put("agent",sample);Image(win,shell,"coding");Call(win,"Open",Id("Home"));Image(win,shell,"tasks");
-        Put("media",New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null));
+        var song=New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
+        Put("media",song);
         Image(win,shell,"player");Call(win,"Collapse");Image(win,shell,"music");
         Call(win,"Notify","微信 · 小林","图纸收到了，明天一起看。",0);Call(win,"Notify","已接通电源   72%","",1);
         Image(win,shell,"notices");
@@ -147,5 +152,52 @@ static class Integration
         Go("Tools");Image(win,shell,"tools");Go("Settings");Put("startup","已关闭");Image(win,shell,"settings");
         Go("Messages");Image(win,shell,"messages");
         Yes(Directory.GetFiles(root,"*.png").Length>=10,"Live rendered pages");
+
+        void CheckView(string name,string shape,bool music){
+            Image(win,shell,name);
+            Yes(Get(win,"shape").ToString()==shape,name+" reached "+shape);
+            var text=Children(shell).OfType<TextBlock>().Where(t=>t.IsVisible&&t.Opacity>0&&t.ActualWidth>0&&t.ActualHeight>0).ToArray();
+            bool Has(string value)=>text.Any(t=>t.Text.Contains(value));
+            Yes(Has("多云")&&Has("18°C"),name+" condition and temperature");
+            if(music)Yes(Has("远山来信"),name+" track title");
+            else Yes(Has("整理装配")||Has("本周剩余 72%"),name+" Codex task or quota");
+
+            var frame=new Rect(shell.RenderSize);
+            Yes(frame.Width<=win.ActualWidth+1&&frame.Height<=win.ActualHeight+1,name+" fits window");
+            frame.Inflate(1,1);
+            var labels=new List<(string Text,Rect Box)>();
+            foreach(var t in text){
+                var box=t.TransformToAncestor(shell).TransformBounds(new Rect(t.RenderSize));
+                var s=t.Text;
+                if(!frame.Contains(box))throw new Exception($"{name} clipped label {s} at {box} in {frame}");
+                if((s.Contains("整理装配")||s.Contains("新疆维吾尔")||s.Contains("远山来信"))&&box.Width<3*t.FontSize)
+                    throw new Exception($"{name} insufficient label width for {s}: {box}");
+                foreach(var other in labels){
+                    var overlap=Rect.Intersect(box,other.Box);
+                    if(overlap.Width>1&&overlap.Height>1)
+                        throw new Exception($"{name} overlapping labels {s} and {other.Text} at {overlap}");
+                }
+                labels.Add((s,box));
+            }
+            Log($"OK {name} {labels.Count} text bounds, no overlaps");
+        }
+        void Pair(string prefix,bool music=false){
+            Call(win,"Collapse");
+            Put("peek",true);
+            CheckView(prefix+"-peek","Peek",music);
+            Call(win,"Open",Id("Home"));
+            CheckView(prefix+"-panel","Panel",music);
+        }
+        Put("media",null!);
+        Pair("codex");
+        Call(win,"Pin",true,true);
+        Pair("pinned-codex");
+        Call(win,"Pin",false,true);
+        Weather(New("Place","新疆维吾尔自治区 · 巴音郭楞蒙古自治州 · 库尔勒市",41.7,86.1,false));
+        Put("agent",Tasks("整理装配图纸与明细表，逐一核对零部件编号、材料和装配尺寸并导出打印版"));
+        Pair("long");
+        Weather(place);Put("agent",sample);
+        Put("media",song);
+        Pair("music",true);
     }
 }

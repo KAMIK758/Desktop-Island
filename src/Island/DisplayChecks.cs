@@ -47,7 +47,29 @@ internal partial class Notch
         Check(peers.SequenceEqual(members),"No duplicate windows after refresh");
         var other=peers.Last();
         Each(n=>n.Agent(sample));
+        void Joint(Notch n,string tag){
+            n.Draw(false);n.UpdateLayout();
+            var shown=Items(n.page).OfType<TextBlock>().Where(t=>t.IsVisible&&t.ActualWidth>0).Select(t=>t.Text).ToHashSet();
+            Check(shown.Contains("多云")&&shown.Contains("18°C")&&shown.Contains(sample.Quota)&&shown.Contains(sample.Titles[0])
+                &&n.content.ActualHeight<=n.shell.ActualHeight+2&&n.content.ActualWidth<=n.shell.ActualWidth+1,tag+" weather, task and quota");
+        }
+        foreach(var n in peers){
+            Check(n.hover.Interval==TimeSpan.FromMilliseconds(100),"100ms hover configuration");
+            var timerFired=new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var watch=new System.Diagnostics.Stopwatch();
+            void Sample(object? sender,EventArgs e)=>timerFired.TrySetResult(watch.Elapsed.TotalMilliseconds);
+            n.hover.Tick+=Sample;
+            watch.Start();n.hover.Start();
+            var ms=await timerFired.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            n.hover.Tick-=Sample;
+            log($"Hover dispatcher {n.display!.DeviceName}: {ms:F1} ms");
+            Check(!n.hover.IsEnabled,"One-shot hover timer");
+            n.peek=true;Joint(n,"Hover");
+            n.Open(View.Home);Joint(n,"Click");
+            n.Collapse();
+        }
         other.Open(View.Home);Click(other,"固定天气");
+        Joint(other,"Pinned weather");
         Check(peers.All(n=>n.mode==Mode.Weather&&n.prefs.PinWeather),"Weather pinned on all displays");
         other.Collapse();
         Each(n=>{n.Music(music);n.Agent(sample);n.Draw(false);});
@@ -66,6 +88,11 @@ internal partial class Notch
         prefs.MaxSlim=false;other.Draw(false);Check(other.shape==Shape.Compact,"Show summary when maximized");
         other.desktop=Desktop.Normal;other.Open(View.Home);Click(other,"恢复自动");
         Check(peers.All(n=>n.mode==Mode.Music),"Return to automatic mode");
+        Joint(other,"Music");
+        var cached=prefs.Cached!;
+        prefs.Cached=cached with{Degrees=21};WeatherChanged();other.UpdateLayout();
+        Check(Items(other.page).OfType<TextBlock>().Any(t=>t.Text=="21°C"),"Weather refreshed while music and Codex visible");
+        prefs.Cached=cached;WeatherChanged();
         other.Go(View.Messages);other.Draw(false);other.UpdateLayout();
         Check(other.content.ActualHeight<=other.shell.ActualHeight+2,"Notification settings page");
         other.Collapse();

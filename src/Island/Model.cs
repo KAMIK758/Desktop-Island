@@ -170,7 +170,8 @@ internal sealed class Logic
     public static Mode Choose(bool music,bool app)=>music?Mode.Music:app?Mode.Codex:Mode.Weather;
     public Shape Select(Desktop d,bool open,bool peek){
         if(open)return Shape.Panel;
+        if(peek&&d is not (Desktop.Full or Desktop.Moving))return Shape.Peek;
         if(Alerts&&!Quiet)return Shape.Alerts;
-        return d switch {Desktop.Full or Desktop.Moving=>Shape.Hidden,_ when peek=>Shape.Peek,Desktop.Slim=>Shape.Bar,_=>Shape.Compact};
+        return d switch {Desktop.Full or Desktop.Moving=>Shape.Hidden,Desktop.Slim=>Shape.Bar,_=>Shape.Compact};
     }
 }

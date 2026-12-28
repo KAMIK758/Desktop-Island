@@ -150,7 +150,17 @@ internal partial class Notch
         peek=true;await Snap("preview");peek=false;
         Open(View.Home);await Snap("forecast");Collapse();
         Agent(sample);Assert(mode==Mode.Codex,"Codex priority");await Snap("coding");
-        Open(View.Home);await Snap("tasks");Collapse();
+        peek=true;await Snap("combined-peek");
+        Notify("微信 · 小林","收到",0);await Snap("combined-notice");
+        Assert(shape==Shape.Peek&&notices.Child!=null,"Alert coexists with preview");logic.Clear();
+        Open(View.Home);await Snap("tasks");
+        Agent(sample with{Titles=Enumerable.Repeat("长任务列表",10).ToArray(),QuotaDetail=string.Join("\n",Enumerable.Repeat("额度详情",6))});
+        Music(music with{Playing=false});prefs.Body=true;
+        Notify("微信 · 小林",new string('好',80),0);Notify("已接通电源", "",1);Notify("Codex 已回复","测试",2);
+        await Snap("combined-full");logic.Clear();Music(null);Agent(sample);
+        prefs.Cached=null;WeatherChanged();await Snap("unavailable");
+        prefs.Place=null;WeatherChanged();await Snap("no-location");
+        prefs.Place=bj;prefs.Cached=new(bj,DateTimeOffset.Now,2,18,true);WeatherChanged();Collapse();
         Music(music);Assert(mode==Mode.Music,"Music priority");await Snap("music");Open(View.Home);await Snap("player");
         Go(View.Tools);await Snap("tools");
         Go(View.Clipboard);clipboard=["设计图纸已导出","一条用于验证长文字自动省略并保留换行内容的虚拟记录\n第二行"];
