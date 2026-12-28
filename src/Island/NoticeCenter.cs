@@ -92,12 +92,38 @@ internal partial class Notch
             if(heldAction==button&&!button.IsMouseOver){ReleaseHold();Ui(()=>Draw(true,true));}
         };
     }
-    void RenderNotices(bool show,double limit,bool sameSurface){
+    static void MarkArrival(FrameworkElement emblem){
+        // The icon alone can pop. Neither the transparent button nor the
+        // text under a stationary pointer may move or turn white on click.
+        if(emblem.ReadLocalValue(RenderTransformProperty)!=DependencyProperty.UnsetValue)return;
+        var size=new ScaleTransform();
+        emblem.RenderTransformOrigin=new Point(.5,.5);emblem.RenderTransform=size;
+        ScaleCue(size,.79,1,.048,211);
+    }
+    static void AnimateFirstEmblem(FrameworkElement body){
+        UIElement? first=body is StackPanel {Orientation:Orientation.Vertical} stack&&stack.Children.Count>0?
+            stack.Children[0]:body;
+        if(first is Button button)first=button.Content as UIElement;
+        if(first is StackPanel {Orientation:Orientation.Horizontal} row&&row.Children.Count>0)first=row.Children[0];
+        if(first is FrameworkElement icon&&first is not Button&&icon.ActualWidth<=48&&
+            (icon is Image||icon is TextBlock||icon is Border{Width:>0 and <=48}))MarkArrival(icon);
+    }
+    long presentedOrder;
+    void RenderNotices(bool show,double limit,bool sameSurface,bool motion){
         bool keep=show&&sameSurface&&DetailHere&&LockedNotices&&
             logic.Messages.Any(m=>m.App==heldApp)&&notices.Child is ScrollViewer;
         if(!keep){
             ReleaseHold();
-            notices.Child=show?Scroll(DetailHere?NoticeList():IconNotice(),limit):null;
+            long order=show?logic.CurrentCard.Order:0;
+            bool enter=motion&&Animate&&show&&order>presentedOrder;
+            presentedOrder=order;
+            var body=show?(DetailHere?NoticeList():IconNotice()):null;
+            if(enter&&body!=null)AnimateFirstEmblem(body);
+            notices.Child=body==null?null:Scroll(body,limit);
+            // Incoming ink eases in on the fixed hit target. Never keep a
+            // departing chat row alive or fade it back over another alert.
+            if(enter)notices.BeginAnimation(OpacityProperty,Travel(.41,1,156,Dissolve));
+            else if(!show||!motion||!Animate)notices.BeginAnimation(OpacityProperty,null);
         }else if(notices.Child is ScrollViewer old)old.MaxHeight=limit;
     }
     View historyBack=View.Home;

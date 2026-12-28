@@ -11,6 +11,9 @@ internal partial class Notch
         static readonly Brush Surface=Frozen(new LinearGradientBrush(Color.FromRgb(19,20,23),Color.FromRgb(6,6,8),88));
         static readonly Pen Lip=Frozen(new Pen(new LinearGradientBrush(
             Color.FromArgb(56,229,235,247),Color.FromArgb(7,255,255,255),83),.8));
+        static readonly Brush CatchLight=Frozen(new RadialGradientBrush(
+            Color.FromArgb(26,215,228,244),Color.FromArgb(0,215,228,244)){
+                GradientOrigin=new Point(.31,.03),Center=new Point(.36,.05),RadiusX=.52,RadiusY=.49});
         static readonly Brush Flame=B("#FFB14B"),Jade=B("#51E996"),Red=B("#FF494F");
         static readonly Brush Halo=B("#1BFFFFFF"),Shade=B("#42000000");
         static readonly Pen Strike=Frozen(new Pen(Red,2.5){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round});
@@ -35,6 +38,11 @@ internal partial class Notch
             dc.PushOpacity(shine);
             bounds.Inflate(-.12,-.12);
             dc.DrawRoundedRectangle(Surface,Lip,bounds,r-.12,r-.12);
+            if(r>3){
+                dc.PushOpacity(Math.Clamp(.34+.66*(1-shine)+.44*hover,0,1));
+                dc.DrawRoundedRectangle(CatchLight,null,bounds,r-.12,r-.12);
+                dc.Pop();
+            }
             if(Math.Abs(hover)>.001&&r>1){
                 dc.PushOpacity(Math.Clamp(Math.Abs(hover),0,1));
                 bounds.Inflate(-.58,-.58);
@@ -49,7 +57,7 @@ internal partial class Notch
         static bool Neck(DrawingContext dc,double left,double right,double y,double r,double height,bool root){
             double gap=right-left;
             if(r<.4||gap>=7||gap<=-2*r)return false;
-            double film=1-Ease((gap+2.3)/9.3);
+            double film=1-Soften((gap+2.3)/9.3);
             if(film<.01)return false;
             double radius=Math.Min(r,height*.46);
             double bulge=radius*(.2+.64*Math.Sqrt(film));
@@ -58,15 +66,19 @@ internal partial class Notch
             double a=left-(root?Math.Max(5,bulge*.65):inset),b=right+inset;
             if(b<=a+.03)return false;
             double m=(a+b)*.5,w=(b-a)*.5;
-            double bend=Math.Min(w*.56,Math.Max(.05,(bulge-narrow)*.65));
+            // At the circular contact the Bezier handle is perpendicular to
+            // the radius. Both halves also share a horizontal waist tangent.
+            double tangent=bulge/Math.Max(.01,radius-inset);
+            double bend=Math.Min(w*.55/Math.Max(.4,tangent),Math.Max(.04,(bulge-narrow)*.78));
+            double side=tangent*bend,baseSide=root?Math.Min(side,.52*bend):side;
             var geometry=new StreamGeometry();
             using(var c=geometry.Open()){
                 c.BeginFigure(new Point(a,y-bulge),true,true);
-                c.BezierTo(new(a+bend*.42,y-bulge+bend),new(m-w*.45,y-narrow),new(m,y-narrow),true,true);
-                c.BezierTo(new(m+w*.45,y-narrow),new(b-bend*.42,y-bulge+bend),new(b,y-bulge),true,true);
+                c.BezierTo(new(a+baseSide,y-bulge+bend),new(m-w*.38,y-narrow),new(m,y-narrow),true,true);
+                c.BezierTo(new(m+w*.38,y-narrow),new(b-side,y-bulge+bend),new(b,y-bulge),true,true);
                 c.LineTo(new Point(b,y+bulge),true,true);
-                c.BezierTo(new(b-bend*.42,y+bulge-bend),new(m+w*.45,y+narrow),new(m,y+narrow),true,true);
-                c.BezierTo(new(m-w*.45,y+narrow),new(a+bend*.42,y+bulge-bend),new(a,y+bulge),true,true);
+                c.BezierTo(new(b-side,y+bulge-bend),new(m+w*.38,y+narrow),new(m,y+narrow),true,true);
+                c.BezierTo(new(m-w*.38,y+narrow),new(a+baseSide,y+bulge-bend),new(a,y+bulge),true,true);
             }
             geometry.Freeze();
             dc.PushOpacity(Ease(film*3.2));
@@ -78,7 +90,7 @@ internal partial class Notch
                          CaptureGroup state,bool busy,double opacity,double hover){
             if(box.IsEmpty||opacity<.003)return;
             double size=box.Width*(1+hover*(hover<0?.115:.065));
-            double x=box.Left+box.Width*.5,y=box.Top+box.Height*.5;
+            double x=box.Left+box.Width*.5,y=box.Top+box.Height*.5+.8*Math.Max(0,-hover);
             dc.PushOpacity(Math.Clamp(opacity,0,1));
             dc.PushTransform(new MatrixTransform(size/20,0,0,size/20,x-size*.5,y-size*.5));
             var color=state.CanChange?White:Dim;
@@ -88,11 +100,13 @@ internal partial class Notch
                 dc.DrawGeometry(active,null,glyph);dc.Pop();
             }
             if(cross>.001){
-                dc.PushOpacity(cross);
-                dc.PushTransform(new ScaleTransform(.66+.34*cross,.66+.34*cross,17.3,16.8));
+                dc.PushOpacity(Ease(cross*2));
+                double seal=.74+.26*cross+.052*Math.Sin(cross*Math.PI);
+                dc.PushTransform(new ScaleTransform(seal,seal,17.3,16.8));
                 dc.DrawEllipse(Ink,null,new Point(17.3,16.8),6.45,6.45);
-                dc.DrawLine(Strike,new(14.5,14),new(20.1,19.6));
-                dc.DrawLine(Strike,new(14.5,19.6),new(20.1,14));
+                double down=Ease(cross/.76),up=Ease((cross-.27)/.73);
+                dc.DrawLine(Strike,new(14.5,14),new(14.5+5.6*down,14+5.6*down));
+                if(up>.001)dc.DrawLine(Strike,new(14.5,19.6),new(14.5+5.6*up,19.6-5.6*up));
                 dc.Pop();dc.Pop();
             }else if(busy||state.Blocked>0&&!state.Off||state.Failed>0){
                 dc.DrawEllipse(Ink,null,new Point(17,17),4.6,4.6);
@@ -139,7 +153,7 @@ internal partial class Notch
             MicIcon=Box(x,y,m);CamIcon=Box(z,y,c);
             bool interactive=mode!=Mode.Empty&&shown>.3&&r>4;
             bool ready=interactive&&mode==Mode.Menu&&menu>.78&&s>17&&z-x>40;
-            IsHitTestVisible=interactive;
+            if(IsHitTestVisible!=interactive)IsHitTestVisible=interactive;
             Place(mic,micPosition,x,y,ready);
             Place(cam,camPosition,z,y,ready);
             // Only a narrow corridor between circles holds the hover. The

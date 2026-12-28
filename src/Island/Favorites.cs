@@ -50,7 +50,9 @@ internal partial class Notch
         return key;
     }
 
+    UniformGrid? favoriteCells;
     FrameworkElement FavoritesPreview(){
+        favoriteCells=null;
         int pages=Math.Max(1,(prefs.Launch.Count+FavoritesPerPage-1)/FavoritesPerPage);
         favoritePage=Math.Clamp(favoritePage,0,pages-1);
         var actions=Row();
@@ -74,7 +76,7 @@ internal partial class Notch
                 Ui(()=>{if(opened&&view==View.Tools)AddApp();});
             },Muted,"添加常用应用",FullWidth,52)));
         }else{
-            var grid=new UniformGrid{Columns=4,Rows=prefs.Launch.Count<=4?1:2};
+            var grid=favoriteCells=new UniformGrid{Columns=4,Rows=prefs.Launch.Count<=4?1:2};
             foreach(var path in prefs.Launch.Skip(favoritePage*FavoritesPerPage).Take(FavoritesPerPage)){
                 var name=System.IO.Path.GetFileNameWithoutExtension(path);
                 var cell=Stack(Center(FavoriteIcon(path,29)),Space(0,5),Center(Text(name,12,White,false,76)));

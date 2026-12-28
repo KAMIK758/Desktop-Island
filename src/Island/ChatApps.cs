@@ -191,6 +191,7 @@ internal partial class Notch
         if(image!=null)return new Image{Width=size,Height=size,Source=image,Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center};
         return Disc("\uE8BD",White,app==ChatApp.QQ?B("#2189DD"):B("#18AF66"),size);
     }
+    int enteringApps;
     FrameworkElement PendingApps(bool preview=false){
         var row=Row();
         int hit=preview?32:23;
@@ -202,6 +203,12 @@ internal partial class Notch
             WireChat(icon,app,false);
             // Only the artwork responds to a press in the enlarged preview target.
             row.Children.Add(React(icon,preview?art:null));
+            if((enteringApps&(app==ChatApp.WeChat?1:2))!=0){
+                if(art.RenderTransform is TransformGroup group&&group.Children[0] is ScaleTransform scale)
+                    ScaleCue(scale,.79,1,.051,226);
+                else MarkArrival(art);
+                art.BeginAnimation(OpacityProperty,Travel(.4,1,145,Dissolve));
+            }
         }
         return row;
     }

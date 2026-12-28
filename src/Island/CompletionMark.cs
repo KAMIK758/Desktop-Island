@@ -60,9 +60,6 @@ internal partial class Notch
         if(!Animate)return;
         var scale=new ScaleTransform();
         logo.RenderTransformOrigin=new(.5,.5);logo.RenderTransform=scale;
-        var pulse=new DoubleAnimation(.72,1,TimeSpan.FromMilliseconds(228)){
-            EasingFunction=new BackEase{Amplitude=.9,EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty,pulse);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty,pulse);
+        ScaleCue(scale,done?.67:.82,1,done?.078:.033,done?266:208);
     }
 }

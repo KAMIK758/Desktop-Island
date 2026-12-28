@@ -86,13 +86,11 @@ internal partial class Notch
         if(!value||!Animate||hourlyHost?.Children.Count!=2)return;
         // Let the forecast follow the moving bottom edge. Keep the summary
         // and its pointer target stationary throughout this reveal.
-        var detail=hourlyHost.Children[1];
-        var shift=new TranslateTransform();
-        detail.RenderTransform=shift;
-        var duration=TimeSpan.FromMilliseconds(172);
-        detail.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,duration){
-            EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
-        shift.BeginAnimation(TranslateTransform.YProperty,SettleOffset(-6,172));
+        if(hourlyHost.Children[1] is not FrameworkElement detail)return;
+        Arrival(detail,-5,192,.34);
+        if(detail is Border{Child:StackPanel body}&&body.Children.OfType<Grid>().LastOrDefault() is {} strip)
+            foreach(var item in strip.Children.OfType<StackPanel>())
+                Arrival(item,4.3,182,.47,12+15*Grid.GetColumn(item));
     }
 
     FrameworkElement ForecastOnHover(FrameworkElement summary,Reading weatherNow){

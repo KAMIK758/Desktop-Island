@@ -9,11 +9,15 @@ internal partial class Notch
     // Fetch live values only after a dwell. No task text is attached to the
     // inactive tooltip, and the host button keeps its normal activation path.
     static void DetailTip(FrameworkElement target,Func<FrameworkElement> build){
-        var tip=new ToolTip{FontFamily=new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),Placement=PlacementMode.Bottom,VerticalOffset=7,
+        var tip=new ToolTip{FontFamily=uiFamily,Placement=PlacementMode.Bottom,VerticalOffset=7,
             PlacementTarget=target,HasDropShadow=false,Background=Brushes.Transparent,
             BorderThickness=new(0),Padding=new(0),IsHitTestVisible=false,Focusable=false};
-        tip.Opened+=(_,_)=>tip.Content=new Border{Child=build(),Padding=new(13,10,13,11),
-            CornerRadius=new(12),Background=B("#111216"),BorderBrush=Line,BorderThickness=new(1)};
+        tip.Opened+=(_,_)=>{
+            var card=new Border{Child=build(),Padding=new(13,10,13,11),
+                CornerRadius=new(12),Background=B("#111216"),BorderBrush=Line,BorderThickness=new(1)};
+            tip.Content=card;
+            Arrival(card,-3.2,168,.46);
+        };
         tip.Closed+=(_,_)=>tip.Content=null;
         target.Unloaded+=(_,_)=>{if(tip.IsOpen)tip.IsOpen=false;};
         ToolTipService.SetInitialShowDelay(target,320);

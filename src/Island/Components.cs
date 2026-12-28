@@ -13,12 +13,32 @@ internal partial class Notch
     static readonly SolidColorBrush White=B("#F7F8FB"), Grey=B("#B3B4BF"), Dim=B("#858792"),
         Mint=B("#71E4CA"), Orange=B("#FFB38F"), Gold=B("#FFD278"), Blue=B("#A2CBFF"),
         Muted=B("#1B1C20"),Selection=B("#143832"),Line=B("#303136"),Ink=B("#060608");
-    static SolidColorBrush B(string hex){var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));b.Freeze();return b;}
+    // Palette and vector paths are application constants. Reuse their frozen
+    // resources instead of reparsing every time a different surface opens.
+    static class DrawingCache
+    {
+        internal static readonly Dictionary<string,SolidColorBrush> Palette=new(StringComparer.Ordinal);
+        internal static readonly Dictionary<string,Geometry> Weather=new(StringComparer.Ordinal);
+    }
+    static readonly FontFamily glyphFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    static readonly FontFamily uiFamily=new("Segoe UI Variable Text, Microsoft YaHei UI");
+    static SolidColorBrush B(string hex){
+        var palette=DrawingCache.Palette;
+        if(palette.TryGetValue(hex,out var brush))return brush;
+        var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));b.Freeze();return palette[hex]=b;
+    }
+    static Geometry WeatherGlyph(string data){
+        var weatherShapes=DrawingCache.Weather;
+        if(weatherShapes.TryGetValue(data,out var shape))return shape;
+        var path=Geometry.Parse(data);
+        path.Freeze();
+        return weatherShapes[data]=path;
+    }
     static TextBlock Text(string s,double size=13,Brush? color=null,bool semibold=false,double max=double.PositiveInfinity)
         =>new(){Text=s.Replace('\n',' ').Replace('\r',' '),Foreground=color??White,FontSize=size,FontWeight=semibold?FontWeights.SemiBold:FontWeights.Normal,
             VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap,MaxWidth=max};
     new static TextBlock Icon(string glyph,double size=16,Brush? color=null){
-        var i=Text(glyph,size,color);i.FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");return i;
+        var i=Text(glyph,size,color);i.FontFamily=glyphFamily;return i;
     }
     static T MarginOf<T>(T element,double l=0,double t=0,double r=0,double b=0) where T:FrameworkElement{element.Margin=new(l,t,r,b);return element;}
     static T Center<T>(T e)where T:FrameworkElement{e.HorizontalAlignment=HorizontalAlignment.Center;return e;}
@@ -37,13 +57,19 @@ internal partial class Notch
     }
     static Border Box(UIElement child,Brush? brush=null,double radius=12,int pad=10)
         =>new(){Background=brush??Muted,CornerRadius=new(radius),Padding=new(pad),Child=child,VerticalAlignment=VerticalAlignment.Center};
-    static ScrollViewer Scroll(UIElement body,double limit=200)=>new(){Content=body,MaxHeight=limit,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false,PanningMode=PanningMode.VerticalOnly};
+    static ScrollViewer Scroll(UIElement body,double limit=200)=>new IslandList(){Content=body,MaxHeight=limit,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false,PanningMode=PanningMode.VerticalOnly};
     static Button Btn(object content,Action action,Brush? bg=null,string? tip=null,double width=double.NaN,double height=31)
     {
         var b=new Button{Content=content,Height=height,Width=width,Background=bg??Brushes.Transparent,ToolTip=tip};
         if(!double.IsNaN(width))b.Padding=new(0);
         if(tip!=null)AutomationProperties.SetName(b,tip);
         b.Click+=(_,_)=>action();
+        if(Animate){
+            b.MouseEnter+=HoverInk;b.MouseLeave+=HoverInk;
+            b.PreviewMouseLeftButtonDown+=PressInk;
+            b.PreviewMouseLeftButtonUp+=PressInk;
+            b.LostMouseCapture+=ReleaseInk;
+        }
         return b;
     }
     static Button Symbol(string glyph,string label,Action action,Brush? color=null,int size=16,Brush? bg=null,int w=32)
@@ -57,8 +83,9 @@ internal partial class Notch
     {
         if(r==null)return Icon("\uE9CA",size*.86,Gold);
         var c=new Canvas {Width=40,Height=40};
+        bool motion=Animate&&(expanded||size>=22);
         void Draw(string d,Brush b,bool fill=true,double stroke=2.5){
-            c.Children.Add(new Path {Data=Geometry.Parse(d),Fill=fill?b:null,Stroke=fill?null:b,StrokeThickness=stroke,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
+            c.Children.Add(new Path {Data=WeatherGlyph(d),Fill=fill?b:null,Stroke=fill?null:b,StrokeThickness=stroke,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
         }
         bool clear=r.Code==0,some=r.Code<=2;
         if(some && r.Day){
@@ -67,14 +94,14 @@ internal partial class Notch
         }else if(some)Draw(clear?"M28,5 A16,16 0 1 0 36,26 Q13,32 28,5":"M21,3 A11,11 0 1 0 28,19 Q12,22 21,3",B("#F6E6AF"));
         Path? cloud=null;
         if(!clear){
-            cloud=new Path{Data=Geometry.Parse("M10,26 A7,7 0 0 1 11,12 A10,10 0 0 1 31,13 A6.5,6.5 0 0 1 31,26 Z"),Fill=new LinearGradientBrush(Colors.White,Color.FromRgb(168,204,244),90)};
+            cloud=new Path{Data=WeatherGlyph("M10,26 A7,7 0 0 1 11,12 A10,10 0 0 1 31,13 A6.5,6.5 0 0 1 31,26 Z"),Fill=new LinearGradientBrush(Colors.White,Color.FromRgb(168,204,244),90)};
             if(some)cloud.RenderTransform=new TranslateTransform(0,6);else if(r.Code==3)cloud.RenderTransform=new TranslateTransform(0,3);
             c.Children.Add(cloud);
             if(r.Code is 45 or 48)Draw("M7,30L30,30M12,35L34,35",Grey,false);
             else if(r.Code>=95)Draw("M19,23 L27,23 20,30 24,30 13,40 16,32 13,32Z",Gold);
-            else if(r.Code>=51&&!(expanded&&Animate&&r.Code is 71 or 73 or 75 or 77 or 85 or 86))Draw("M12,30L10,34 M21,30L18,37 M30,30L28,34",r.Code is 71 or 73 or 75 or 77 or 85 or 86?White:Blue,false,3);
+            else if(r.Code>=51&&!motion)Draw("M12,30L10,34 M21,30L18,37 M30,30L28,34",r.Code is 71 or 73 or 75 or 77 or 85 or 86?White:Blue,false,3);
         }
-        if(expanded)WeatherMotion(c,r,cloud);
+        if(expanded||motion)WeatherMotion(c,r,cloud);
         var icon=new Viewbox{Child=c,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};
         return size>=22?React(icon):icon;
     }
@@ -91,28 +118,60 @@ internal partial class Notch
         string source=m.SourceAppId;
         return Shortcut(b,size,"打开播放应用",source);
     }
+    static readonly int[] waveHeights=[8,14,18,13,8],wavePeriods=[1650,1330,1810,1420,1590];
+    static readonly KeySpline ExpandBeat=Curve(.26,0,.30,1),RelaxBeat=Curve(.42,0,.64,1);
+    StackPanel? wavePanel;
+    bool previousPlayback,playbackChanged;
+    readonly double[] heldWave=new double[5];
+    void CapturePlayback(bool motion){
+        playbackChanged=motion&&Animate&&wavePanel!=null&&media!=null&&previousPlayback!=media.Playing;
+        if(playbackChanged&&wavePanel is {} panel){
+            for(int i=0;i<5;i++){
+                var bar=(Border)panel.Children[i];
+                heldWave[i]=bar.Height*bar.RenderTransform.Value.M22;
+            }
+        }
+        wavePanel=null;
+    }
     FrameworkElement Wave(bool play=true)
     {
-        var p=Row();
+        var p=wavePanel=Row();previousPlayback=play;
+        if(play&&playbackChanged){
+            var wake=new ScaleTransform();
+            p.RenderTransformOrigin=new Point(.5,.5);p.RenderTransform=wake;
+            wake.BeginAnimation(ScaleTransform.ScaleYProperty,Travel(.56,1,197,Float,.038));
+        }
         for(int i=0;i<5;i++){
-            var bar=new Border{Background=Orange,Width=2.6,Height=play?new[]{7,14,18,11,7}[i]:4,CornerRadius=new(2),Margin=new(1.1,0,1.1,0),VerticalAlignment=VerticalAlignment.Center};
+            var bar=new Border{Background=Orange,Width=2.6,Height=play?waveHeights[i]:4,CornerRadius=new(2),
+                Margin=new(1.1,0,1.1,0),VerticalAlignment=VerticalAlignment.Center};
             if(play&&Animate){
                 var scale=new ScaleTransform();
                 bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=scale;
-                int span=new[]{310,230,380,240,290}[i];
-                var a=new DoubleAnimation(4/bar.Height,1,TimeSpan.FromMilliseconds(span)){
-                    EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},
-                    AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,
-                    BeginTime=TimeSpan.FromMilliseconds(-((Now+i*61)%(span*2)))};
-                bar.Loaded+=(_,_)=>scale.BeginAnimation(ScaleTransform.ScaleYProperty,a);
+                int span=wavePeriods[i],phase=i*103;
+                double floor=4/bar.Height;
+                var a=new DoubleAnimationUsingKeyFrames{RepeatBehavior=RepeatBehavior.Forever};
+                // Three linked beats. The different periods keep the five bars
+                // lively without random jumps or any real audio sampling.
+                void Beat(double t,double h,bool rise)=>a.KeyFrames.Add(
+                    new SplineDoubleKeyFrame(floor+(1-floor)*h,AtMs(t*span),rise?ExpandBeat:RelaxBeat));
+                a.KeyFrames.Add(new DiscreteDoubleKeyFrame(floor,TimeSpan.Zero));
+                Beat(.17,1,true);Beat(.36,.18,false);Beat(.49,.67,true);
+                Beat(.64,.06,false);Beat(.78,.86,true);Beat(1,0,false);
+                bar.Loaded+=(_,_)=>{
+                    a.BeginTime=TimeSpan.FromMilliseconds(-((Now+phase)%span));
+                    scale.BeginAnimation(ScaleTransform.ScaleYProperty,a);
+                };
                 bar.Unloaded+=(_,_)=>scale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
+            }else if(!play&&playbackChanged){
+                var hush=new ScaleTransform();
+                bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=hush;
+                hush.BeginAnimation(ScaleTransform.ScaleYProperty,Travel(Math.Max(1,heldWave[i]/4),1,
+                    187,Dissolve,0,8*Math.Abs(2-i)));
             }
             p.Children.Add(bar);
         }
         p.Height=20;return p;
     }
-    // The desktop app supplies a transparent white mark for dark surfaces.
-    // Keep one decoded image for both monitors, independent of the app's versioned path.
     static readonly BitmapSource ChatGptMark=LoadChatGptMark();
     static BitmapSource LoadChatGptMark()
     {
@@ -144,7 +203,10 @@ internal partial class Notch
         grid.Children.Add(arc);
         if(Animate){
             var a=new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(1150)){RepeatBehavior=RepeatBehavior.Forever};
-            grid.Loaded+=(_,_)=>rot.BeginAnimation(RotateTransform.AngleProperty,a);
+            grid.Loaded+=(_,_)=>{
+                a.BeginTime=TimeSpan.FromMilliseconds(-(Now%1150));
+                rot.BeginAnimation(RotateTransform.AngleProperty,a);
+            };
             grid.Unloaded+=(_,_)=>rot.BeginAnimation(RotateTransform.AngleProperty,null);
         }
         return grid;

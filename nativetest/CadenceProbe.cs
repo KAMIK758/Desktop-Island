@@ -13,7 +13,7 @@ using System.Windows.Media;
 static partial class Integration
 {
     // The probe observes property changes, not monitor scan-out. No timer forces
-    // animation ticks and there is no CompositionTarget.Rendering subscription.
+    // animation ticks and the ordinary probe has no rendering subscription.
     sealed class Samples{
         readonly List<double> gaps=new();
         double previous=-1;
@@ -31,7 +31,7 @@ static partial class Integration
         }
     }
 
-    static async Task CadenceProbe(Window main,Assembly assembly,bool verify,bool idle){
+    static async Task CadenceProbe(Window main,Assembly assembly,bool verify,bool idle,bool compose=false){
         await Task.Delay(360);
         var peers=((System.Collections.IEnumerable)Get(main,"members")).Cast<Window>().ToArray();
         Log($"Displays={peers.Length} tier={RenderCapability.Tier>>16} animation={SystemParameters.ClientAreaAnimation}");
@@ -193,14 +193,40 @@ static partial class Integration
                     floor=Math.Min(floor,page.Opacity+outgoing.Opacity);fadeSamples++;
                 }
             }
+            // The additional --compose pass measures distinct outline samples
+            // just before WPF draws them. It does not measure DWM scan-out.
+            var frames=new Samples();double startAt=0,ninety=0,prevH=0,prevAt=0,bigStep=0,longest=0;
+            int sent=0;
+            TimeSpan renderTime=TimeSpan.MinValue;
+            void Submitting(object? o,EventArgs args){
+                if(!active||args is not RenderingEventArgs e||e.RenderingTime==renderTime)return;
+                renderTime=e.RenderingTime;
+                var phase=(double)n.GetValue(prop);
+                if(phase<=0||phase>=1)return;
+                double stamp=watch.Elapsed.TotalMilliseconds,h=frame.Clip.Bounds.Height;
+                if(startAt==0&&Math.Abs(h-initial)>=.25)startAt=stamp;
+                if(ninety==0&&Math.Abs(h-initial)>=Math.Abs(terminal-initial)*.9)ninety=stamp;
+                if(sent++>0)longest=Math.Max(longest,stamp-prevAt);
+                bigStep=Math.Max(bigStep,Math.Abs(h-prevH));prevH=h;prevAt=stamp;
+                frames.Tick();
+            }
             desc.AddValueChanged(frame,Watch);
             async Task Move(string kind,Action change){
                 initial=oldHeight=frame.Clip.Bounds.Height;
                 count=0;first=previous=largest=worst=near=0;
                 last=-1;samples.Start();active=true;
+                if(compose){
+                    sent=0;startAt=ninety=prevAt=bigStep=longest=0;prevH=initial;frames.Start();
+                    CompositionTarget.Rendering+=Submitting;
+                }
                 watch.Restart();change();
                 terminal=((Grid)Get(n,"shell")).Height;
                 await Task.Delay(437);active=false;
+                if(compose){
+                    CompositionTarget.Rendering-=Submitting;
+                    Log(FormattableString.Invariant($"SUBMIT {id} {kind} count={sent} first={startAt:F2} to90={ninety:F2} worst={longest:F2} leap={bigStep:F2}"));
+                    Yes(startAt>0&&ninety>startAt&&sent>=5,"Nonempty presentation sequence "+kind);
+                }
                 if((double)n.GetValue(prop)!=1||count<2||Math.Abs(terminal-frame.Clip.Bounds.Height)>.01)throw new Exception("Did not settle "+kind);
                 Log(FormattableString.Invariant($"TWEEN {id} {kind} count={count} first={first:F2} to90={near:F2} worst={worst:F2} leap={largest:F2}"));
             }
@@ -213,6 +239,7 @@ static partial class Integration
             }
             desc.RemoveValueChanged(frame,Watch);
             samples.Report(id+" outline");
+            if(compose)frames.Report(id+" submitted");
             Log(FormattableString.Invariant($"BLEND {id} min={floor:F3} samples={fadeSamples} uiKB={(GC.GetAllocatedBytesForCurrentThread()-allocated)/1024}"));
         }
     }

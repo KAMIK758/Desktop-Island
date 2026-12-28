@@ -73,11 +73,12 @@ internal partial class Notch
         hoverView=target;
         Draw();
         if(Animate&&previewBody!=null){
-            var shift=new TranslateTransform();
-            previewBody.RenderTransform=shift;
-            shift.BeginAnimation(TranslateTransform.YProperty,SettleOffset(-direction*22,235));
-            previewBody.BeginAnimation(OpacityProperty,new DoubleAnimation(.34,1,TimeSpan.FromMilliseconds(152)){
-                EasingFunction=new SineEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+            Arrival(previewBody,-direction*21,238,.38);
+            if(hoverView==HoverView.Apps&&favoriteCells!=null){
+                int j=0;
+                foreach(var key in favoriteCells.Children.OfType<Button>())
+                    if(key.Content is FrameworkElement art)Arrival(art,-direction*4.5,196,.51,9*(j++));
+            }
         }
         return true;
     }
@@ -90,7 +91,7 @@ internal partial class Notch
         else if(previewPlayer)body=Player();
         else if(mode==Mode.Weather){
             var w=Current;
-            var label=Text(WeatherLabel,14,White,true);
+            var label=RefreshInk(Text(WeatherLabel,14,White,true),"sky");
             if(w==null)body=Split(Row(WeatherArt(null,35),Space(12),Stack(label,Space(0,3),
                 Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,171))),SnipButton());
             else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),PreviewTemperature(w,18)),w);
@@ -131,6 +132,11 @@ internal partial class Notch
                 await bridge.ControlAsync(command);
             },center?Ink:White,center?20:17,center?White:null,center?41:36);
             b.IsEnabled=enabled;
+            if(center&&playbackChanged&&b.Content is FrameworkElement mark){
+                var cue=new ScaleTransform();
+                mark.RenderTransformOrigin=new(.5,.5);mark.RenderTransform=cue;
+                ScaleCue(cue,.68,1,.07,214);
+            }
             if(!opened){b.Focusable=false;b.IsTabStop=false;b.ClickMode=ClickMode.Press;}
             return b;
         }

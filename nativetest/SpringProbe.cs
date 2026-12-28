@@ -30,7 +30,7 @@ static partial class Integration
         Put("media",New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null));
         var home=Enum.Parse(assembly.GetType("Island.View")!,"Home");
         void Preview(){Put("peek",true);Call(win,"Draw",true,false);}
-        const int w=448,h=522;
+        const int w=616,h=522;
         var view=new Rect((win.ActualWidth-w)/2,0,w,h);
         var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen()){

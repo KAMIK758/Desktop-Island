@@ -17,12 +17,14 @@ internal partial class Notch
         StopBreathing();
         if(!Animate||!agent.Working||logic.Quiet||shape==Shape.Hidden)return;
         breathingLogo=logo;
-        var pulse=new DoubleAnimation(1,.68,TimeSpan.FromMilliseconds(1450)){
-            EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},
-            // Both displays and newly laid out logos share one breathing phase.
+        // A slightly longer exhalation, with a common phase across relayouts.
+        var pulse=new DoubleAnimationUsingKeyFrames{
             BeginTime=TimeSpan.FromMilliseconds(-(Now%2900)),
-            AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever
+            RepeatBehavior=RepeatBehavior.Forever
         };
+        pulse.KeyFrames.Add(new DiscreteDoubleKeyFrame(1,TimeSpan.Zero));
+        pulse.KeyFrames.Add(new SplineDoubleKeyFrame(.69,AtMs(1560),Curve(.39,0,.56,1)));
+        pulse.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(2900),Curve(.4,0,.51,1)));
         logo.BeginAnimation(OpacityProperty,pulse);
         logo.Unloaded+=(_,_)=>{if(breathingLogo==logo)StopBreathing();};
     }
@@ -70,18 +72,28 @@ internal partial class Notch
         var origin=fade&&page.Child!=null?page.TranslatePoint(new Point(),shell):default;
         var sources=fade&&resizing&&wasSummary&&continuing?CaptureSong():null;
         if(outgoing.Child!=null||page.HasAnimatedProperties)StopContentFade();
-        if(!fade)return;
+        if(!fade){
+            if(!wasSummary&&willSummarize&&previous!=shape&&motion&&Animate&&page.IsLoaded){
+                page.BeginAnimation(OpacityProperty,Travel(.46,1,149,Dissolve));
+                pageOffset.BeginAnimation(TranslateTransform.YProperty,SettleOffset(shape==Shape.Compact?3:-4,173));
+            }
+            return;
+        }
         int id=++fadeId;
         bool opening=shape==Shape.Panel||shape==Shape.Peek&&previous!=Shape.Panel;
-        int duration=swapping?178:opening?190:167;
+        int duration=swapping?180:opening?190:167;
+        int cross=swapping?124:114;
         if(wasSummary&&page.Child is {} child&&page.ActualWidth>0){
             outgoing.Margin=new Thickness(0,Math.Max(0,origin.Y),0,0);
             outgoing.Width=page.ActualWidth;outgoing.Height=page.ActualHeight;
             page.Child=null;
             outgoing.Child=child;outgoing.Visibility=Visibility.Visible;
-            var fadeOut=new DoubleAnimation(oldAlpha,0,TimeSpan.FromMilliseconds(swapping?115:105)){
-                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}
-            };
+            // Keep both opacity curves complementary, with a small cushion
+            // through the midpoint for the contrast of overlapping strokes.
+            var fadeOut=new DoubleAnimationUsingKeyFrames();
+            fadeOut.KeyFrames.Add(new DiscreteDoubleKeyFrame(oldAlpha,TimeSpan.Zero));
+            fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(.505*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
+            fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(cross),Curve(.33,.49,.58,1)));
             outgoing.BeginAnimation(OpacityProperty,fadeOut);
             if(resizing&&sources==null)exitOffset.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(0,opening?2.5:-4,TimeSpan.FromMilliseconds(110)){
@@ -91,19 +103,15 @@ internal partial class Notch
         // its native DPI while the first few pixels follow the moving edge.
         var fadeIn=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
         fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(returned,TimeSpan.Zero));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(returned+(1-returned)*.46,
-            TimeSpan.FromMilliseconds(swapping?57:52),new KeySpline(.36,0,.71,.59)));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(duration),new KeySpline(.20,.64,.37,1)));
+        double Blend(double part)=>returned+(1-returned)*part;
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.985),AtMs(cross),Curve(.32,.58,.57,.96)));
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.22,.74,.6,1)));
         fadeIn.Completed+=(_,_)=>{if(fadeId==id)StopContentFade();};
         page.BeginAnimation(OpacityProperty,fadeIn);
         if(sources!=null)LinkSong(sources,duration);
         else if(resizing)pageOffset.BeginAnimation(TranslateTransform.YProperty,SettleOffset(opening?-6:4,duration));
     }
-    static DoubleAnimationUsingKeyFrames SettleOffset(double distance,int ms){
-        var move=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
-        move.KeyFrames.Add(new DiscreteDoubleKeyFrame(distance,TimeSpan.Zero));
-        move.KeyFrames.Add(new SplineDoubleKeyFrame(-distance*.07,TimeSpan.FromMilliseconds(ms*.68),new KeySpline(.28,.07,.30,1)));
-        move.KeyFrames.Add(new SplineDoubleKeyFrame(0,TimeSpan.FromMilliseconds(ms),new KeySpline(.33,0,.32,1)));
-        return move;
-    }
+    static DoubleAnimationUsingKeyFrames SettleOffset(double distance,int ms)=>
+        Travel(distance,0,ms,Float,-distance*.058);
 }

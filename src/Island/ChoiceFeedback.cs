@@ -49,23 +49,20 @@ internal partial class Notch
         double fromX=repeat?choiceScale.ScaleX:slim?1:.58;
         double fromY=repeat?choiceScale.ScaleY:slim?1:.24;
         double fromDetail=repeat?choiceDetail.Opacity:slim?1:0;
-        choiceScale.ScaleX=slim?.58:1;
-        choiceScale.ScaleY=slim?.24:1;
         choiceDetail.Opacity=slim?0:1;
-        DoubleAnimation? Morph(double from,int ms)=>animate
-            ?new DoubleAnimation{From=from,Duration=TimeSpan.FromMilliseconds(ms),
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop}
-            :null;
-        choiceScale.BeginAnimation(ScaleTransform.ScaleXProperty,Morph(fromX,220));
-        choiceScale.BeginAnimation(ScaleTransform.ScaleYProperty,Morph(fromY,195));
-        choiceDetail.BeginAnimation(OpacityProperty,Morph(fromDetail,slim?85:200));
+        void Morph(DependencyProperty dp,double start,double end,int ms){
+            choiceScale.BeginAnimation(dp,animate?Travel(start,end,ms,Float,(end-start)*.068):null);
+        }
+        Morph(ScaleTransform.ScaleXProperty,fromX,choiceScale.ScaleX=slim?.58:1,228);
+        Morph(ScaleTransform.ScaleYProperty,fromY,choiceScale.ScaleY=slim?.24:1,204);
+        choiceDetail.BeginAnimation(OpacityProperty,animate?Travel(fromDetail,slim?0:1,slim?95:178,Dissolve):null);
 
         var cue=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromMilliseconds(620),FillBehavior=FillBehavior.Stop};
         cue.KeyFrames.Add(new DiscreteDoubleKeyFrame(animate?badge.Opacity:1,TimeSpan.Zero));
         if(animate){
-            cue.KeyFrames.Add(new LinearDoubleKeyFrame(1,TimeSpan.FromMilliseconds(65)));
+            cue.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(82),Float));
             cue.KeyFrames.Add(new LinearDoubleKeyFrame(1,TimeSpan.FromMilliseconds(455)));
-            cue.KeyFrames.Add(new LinearDoubleKeyFrame(0,TimeSpan.FromMilliseconds(620)));
+            cue.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(620),Curve(.42,0,.52,1)));
         }
         cue.Completed+=(_,_)=>{if(id==choiceFeedbackId)HideChoiceFeedback();};
         badge.BeginAnimation(OpacityProperty,cue);

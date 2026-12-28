@@ -218,10 +218,13 @@ static partial class Integration
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(snip||privacy||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist")Call(win,"PrepareDisplayCheck");
+            if(snip||privacy||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist" or "--compose" or "--feel")Call(win,"PrepareDisplayCheck");
+            if(args.Length==2&&args[1]=="--reel")win.Opacity=0;
             win.Loaded+=async(_,_)=>{
                 try {
                     if(args.Length==2&&args[1]=="--water-motion")await WaterMotion(win,assembly);
+                    else if(args.Length==2&&args[1]=="--reel")await MotionReel(win,assembly);
+                    else if(args.Length==2&&args[1]=="--feel")await FeelProbe(win,assembly);
                     else if(snip)await SnipProbe(win,assembly);
                     else if(waterHit)await WaterHitProbe(win,assembly);
                     else if(privacy)await PrivacyProbe(win,assembly);
@@ -230,7 +233,7 @@ static partial class Integration
                     else if(panel)await PanelProbe(win,assembly,args[1]=="--panel");
                     else if(shortcuts)await ShortcutProbe(win,assembly,args[1]=="--activate-running");
                     else if(args.Length==2&&args[1]=="--signals")await SignalProbe(win,assembly);
-                    else if(args.Length==2&&args[1] is "--cadence" or "--idle-cadence" or "--coexist")await CadenceProbe(win,assembly,args[1]=="--coexist",args[1]=="--idle-cadence");
+                    else if(args.Length==2&&args[1] is "--cadence" or "--idle-cadence" or "--compose" or "--coexist")await CadenceProbe(win,assembly,args[1]=="--coexist",args[1]=="--idle-cadence",args[1]=="--compose");
                     else if(args.Length==2&&args[1]=="--spring")await SpringProbe(win,assembly);
                     else if(hourly)await HourlyProbe(win,assembly);
                     else if(still)await StillProbe(win);else if(drops)await DropProbe(win);else if(pointer)await PointerProbe(win);else await Test(win,assembly);

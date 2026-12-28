@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.5.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.0) · 开合动画连续过渡
+
+- 调整回弹曲线，快速改变方向时继承当前速度，按剩余距离调整动画。
+- 让轮廓、反光、水滴和面板内容的过渡跟随同一段动作。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.5.0) · [与 v1.4.3 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.4.3...v1.5.0)
+
 ## [v1.4.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.3) · 桌面顶边也能唤起
 
 - 桌面、平铺、普通和最大化窗口均可从胶囊正上方触发预览。

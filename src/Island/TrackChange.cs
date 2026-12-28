@@ -22,11 +22,28 @@ internal partial class Notch
         changeSerial++;
         foreach(var (slot,body,ghost) in trackSlides){
             slot.Children.Remove(ghost);
-            slot.ClipToBounds=false;slot.ClearValue(ClipProperty);
+            slot.ClipToBounds=false;slot.ClearValue(ClipProperty);slot.ClearValue(OpacityMaskProperty);
             body.ClearValue(RenderTransformProperty);
             body.BeginAnimation(OpacityProperty,null);
         }
         trackSlides.Clear();
+    }
+    static void FeatherLane(Grid slot,double width){
+        // Soften only moving glyphs near the physical edge of the lane.
+        // The mask is removed at rest, including on interrupted song changes.
+        if(width<14)return;
+        double edge=Math.Clamp(11/width,.032,.22);
+        var white=Colors.White;
+        var fade=new ColorAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+        fade.KeyFrames.Add(new DiscreteColorKeyFrame(white,TimeSpan.Zero));
+        fade.KeyFrames.Add(new SplineColorKeyFrame(Color.FromArgb(4,255,255,255),AtMs(39),Float));
+        fade.KeyFrames.Add(new LinearColorKeyFrame(Color.FromArgb(4,255,255,255),AtMs(103)));
+        fade.KeyFrames.Add(new SplineColorKeyFrame(white,AtMs(188),Dissolve));
+        var start=new GradientStop(white,0);var end=new GradientStop(white,1);
+        start.BeginAnimation(GradientStop.ColorProperty,fade);
+        end.BeginAnimation(GradientStop.ColorProperty,fade);
+        slot.OpacityMask=new LinearGradientBrush(new GradientStopCollection{
+            start,new(white,edge),new(white,1-edge),end},0);
     }
     void ChangePart(Border body,FrameworkElement fresh,double direction){
         if(!Animate||!body.IsLoaded||body.Parent is not Grid slot||body.Child is not FrameworkElement old||body.ActualHeight<1){
@@ -44,27 +61,23 @@ internal partial class Notch
         // the outgoing width going left, or the incoming width going right.
         double distance=direction*((direction>0?old.Width:fresh.DesiredSize.Width)+(cover?3:9));
         if(cover)slot.Clip=new RectangleGeometry(new Rect(slot.RenderSize),old.Width*.21,old.Width*.21);
+        else FeatherLane(slot,Math.Max(1,slot.ActualWidth));
         ghost.Children.Add(old);
         slot.Children.Insert(0,ghost);slot.ClipToBounds=true;
         trackSlides.Add((slot,body,ghost));
         var shift=new TranslateTransform();
         body.RenderTransform=shift;
-        DoubleAnimationUsingKeyFrames Slide(double from,double to){
-            var slide=new DoubleAnimationUsingKeyFrames();
-            slide.KeyFrames.Add(new DiscreteDoubleKeyFrame(from,TimeSpan.Zero));
-            slide.KeyFrames.Add(new SplineDoubleKeyFrame(to-direction*1.45,TimeSpan.FromMilliseconds(183),new KeySpline(.31,.12,.27,1)));
-            slide.KeyFrames.Add(new SplineDoubleKeyFrame(to,TimeSpan.FromMilliseconds(232),new KeySpline(.3,0,.24,1)));
-            return slide;
-        }
-        var fade=new SineEase{EasingMode=EasingMode.EaseInOut};
+        // Identical travel for the two layers keeps the visual gap constant.
+        DoubleAnimationUsingKeyFrames Slide(double from,double to)=>
+            Travel(from,to,238,Curve(.30,.04,.30,1),-direction*(cover?.82:1.34));
         depart.BeginAnimation(TranslateTransform.XProperty,Slide(0,-distance));
-        ghost.BeginAnimation(OpacityProperty,new DoubleAnimation(1,0,TimeSpan.FromMilliseconds(166)){EasingFunction=fade});
+        var fade=Travel(1,0,170,Curve(.4,0,.6,1));fade.FillBehavior=FillBehavior.HoldEnd;
+        ghost.BeginAnimation(OpacityProperty,fade);
         var arrive=Slide(distance,0);
         int serial=changeSerial;
         if(trackSlides.Count==1)arrive.Completed+=(_,_)=>{if(serial==changeSerial)EndTrackChange();};
         shift.BeginAnimation(TranslateTransform.XProperty,arrive);
-        body.BeginAnimation(OpacityProperty,new DoubleAnimation(.54,1,TimeSpan.FromMilliseconds(154)){
-            EasingFunction=fade,FillBehavior=FillBehavior.Stop});
+        body.BeginAnimation(OpacityProperty,Travel(cover?.76:.54,1,157,Dissolve));
     }
     bool UpdateTrack(MediaInfo old,MediaInfo next){
         if(old.SourceAppId!=next.SourceAppId){expectedTrack=default;return false;}
@@ -88,7 +101,9 @@ internal partial class Notch
                     sub.FontSize,Grey,false,sub.MaxWidth),sign);
         }else if(old.Cover!=next.Cover){
             // Late SMTC album art is still the same track.
-            art.Child=Cover(next,compact?23:summary?38:53);
+            var replacement=Cover(next,compact?23:summary?38:53);
+            art.Child=replacement;
+            if(Animate)replacement.BeginAnimation(OpacityProperty,Travel(.53,1,162,Dissolve));
         }
         if(seekMount is {} mount&&(changed||old.Duration!=next.Duration||old.CanSeek!=next.CanSeek)){
             // An old captured thumb may never seek the newly loaded item.

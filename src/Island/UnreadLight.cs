@@ -155,9 +155,10 @@ internal sealed class UnreadLight : FrameworkElement
                 var frames=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
                 frames.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,TimeSpan.Zero));
                 frames.KeyFrames.Add(new LinearDoubleKeyFrame(0,TimeSpan.FromMilliseconds(105)));
-                frames.KeyFrames.Add(new LinearDoubleKeyFrame(1,TimeSpan.FromMilliseconds(240)));
+                frames.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(240),new KeySpline(.33,0,.39,1)));
                 BeginAnimation(OpacityProperty,frames);
-            }else BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(125)){FillBehavior=FillBehavior.Stop});
+            }else BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(146)){
+                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
         }
     }
     static PathGeometry Track(double w,double h,double shoulder,double inset,bool closed){
@@ -204,6 +205,15 @@ internal sealed class UnreadLight : FrameworkElement
         if(figure.IsClosed)Add(figure.StartPoint);
         return length;
     }
+    // Map distance back to clock time when a changing outline creates a
+    // new path. Otherwise repeated relayouts at a tip can stall the light.
+    const double TipTime=.087;
+    static double ClockFraction(double distance){
+        double part=Math.Min(distance,1-distance),q=TipTime;
+        double t=part<q/(2*(1-q))?Math.Sqrt(Math.Max(0,2*q*(1-q)*part)):part*(1-q)+q*.5;
+        return distance>.5?1-t:t;
+    }
+
     protected override void OnRender(DrawingContext dc){
         // Preserve progress on the perimeter across shape changes. A redraw
         // must not teleport an active light to the start of its new path.
@@ -240,10 +250,11 @@ internal sealed class UnreadLight : FrameworkElement
                 dc.DrawGeometry(null,pen,stroke);
             }
             if(!slim){
-                Glow(CoreWidth+9,30);
-                Glow(CoreWidth+4,76);
+                Glow(CoreWidth+11,23);
+                Glow(CoreWidth+4,73);
             }
             Glow(CoreWidth,255);
+            if(!slim)dc.DrawGeometry(null,Solid(Color.FromArgb((byte)(94*strength),197,236,255),CoreWidth*.45),stroke);
             return;
         }
         // A single moving transform drives the core and two feathered halos. A
@@ -258,9 +269,13 @@ internal sealed class UnreadLight : FrameworkElement
             // WPF delivers its first tick on a resized contour.
             path.GetPointAtFractionLength(progress,out var start,out var tangent);
             focalPoint.Matrix=new Matrix(tangent.X,tangent.Y,-tangent.Y,tangent.X,start.X,start.Y);
-            if(!capsule&&reverse)progress=2-progress;
+            if(!capsule){
+                progress=ClockFraction(progress);
+                if(reverse)progress=2-progress;
+            }
             var slide=new MatrixAnimationUsingPath{
                 PathGeometry=path,DoesRotateWithTangent=true,
+                AccelerationRatio=capsule?0:TipTime,DecelerationRatio=capsule?0:TipTime,
                 BeginTime=TimeSpan.FromSeconds(-progress*seconds),
                 Duration=TimeSpan.FromSeconds(seconds),AutoReverse=!capsule,
                 RepeatBehavior=RepeatBehavior.Forever
@@ -296,16 +311,20 @@ internal sealed class UnreadLight : FrameworkElement
                 foreach(var stop in stops)Blend(stop,GradientStop.ColorProperty,stop.Color);
             }else stops.Freeze();
             if(power==1)liveBand=stops;
+            // Tangent space travels with the focal point. A closed loop has
+            // a longer wake; on an open contour both ends can lead.
+            double wake=capsule&&animate&&!slim?reach*radius*.264:0;
             var paint=new RadialGradientBrush(stops){MappingMode=BrushMappingMode.Absolute,
-                Center=new(0,0),GradientOrigin=new(0,0),RadiusX=reach*radius,RadiusY=across,
+                Center=new(-wake,0),GradientOrigin=new(0,0),RadiusX=reach*radius,RadiusY=across,
                 Transform=spot};
             var pen=new Pen(paint,width){LineJoin=PenLineJoin.Round,StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
             dc.DrawGeometry(null,pen,stroke);
         }
         if(!slim){
-            Band(CoreWidth+6,.098,1.08);
-            Band(CoreWidth+2.6,.21,1.04);
+            Band(CoreWidth+7,.084,1.16);
+            Band(CoreWidth+2.8,.21,1.05);
         }
         Band(CoreWidth,1,1);
+        if(!slim)Band(CoreWidth*.47,.72,.285);
     }
 }

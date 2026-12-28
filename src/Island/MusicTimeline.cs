@@ -14,12 +14,47 @@ internal partial class Notch
     Border? seekMount,seekHint,seekDot;
     TextBlock? seekLabel;
     ScaleTransform? railScale;
+    ScaleTransform? elapsedScale;
+    double runningDuration;
     double scrubFraction;
     void ReleaseSeek(){
         var active=seekSurface;
+        StopPlaybackClock();
+        elapsedScale=null;
         seekSurface=seekDot=seekHint=seekMount=null;
         seekLabel=null;railScale=null;scrubbing=seekAway=false;
         if(active?.IsMouseCaptured==true)active.ReleaseMouseCapture();
+    }
+    void StopPlaybackClock(){
+        if(elapsedScale is {HasAnimatedProperties:true} scale){
+            double here=scale.ScaleX;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,null);
+            scale.ScaleX=here;
+        }
+        runningDuration=0;
+    }
+    void PositionRail(double seconds,double total,bool playing){
+        if(elapsedScale is not {} scale||progressFill is not {} bar)return;
+        double fraction=Math.Clamp(seconds/total,0,1);
+        if(!playing||!Animate||scrubbing||fraction>=1){
+            StopPlaybackClock();
+            scale.ScaleX=1;
+            bar.Width=FullWidth*fraction;
+            return;
+        }
+        // The 400 ms maintenance tick is for time labels and reconciliation.
+        // A single compositor clock advances the bar between player updates.
+        bool continuing=scale.HasAnimatedProperties&&runningDuration==total;
+        double error=Math.Abs(scale.ScaleX-fraction)*FullWidth;
+        if(continuing&&error<.62)return;
+        double start=continuing&&error<2.7?scale.ScaleX:fraction;
+        runningDuration=total;
+        bar.Width=FullWidth;
+        double horizon=Math.Min(3600,total-seconds);
+        double end=Math.Min(1,fraction+horizon/total);
+        scale.ScaleX=end;
+        var clock=new DoubleAnimation(start,end,TimeSpan.FromSeconds(horizon)){FillBehavior=FillBehavior.Stop};
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty,clock,HandoffBehavior.SnapshotAndReplace);
     }
     static bool SameTrack(MediaInfo? current,MediaInfo captured)=>current is {CanSeek:true}&&captured.CanSeek&&
         current.Title==captured.Title&&current.Artist==captured.Artist&&current.SourceAppId==captured.SourceAppId&&
@@ -49,9 +84,14 @@ internal partial class Notch
         railScale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
         railScale.ScaleY=on?1.72:1;
         if(!Animate)return;
-        railScale.BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(from,railScale.ScaleY,
-            TimeSpan.FromMilliseconds(124)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
-        if(on)seekHint.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(100)){FillBehavior=FillBehavior.Stop});
+        railScale.BeginAnimation(ScaleTransform.ScaleYProperty,Travel(from,railScale.ScaleY,on?154:151,Float,on?.035:0));
+        if(on){
+            Arrival(seekHint,4,168,.33);
+            seekDot.RenderTransformOrigin=new Point(.5,.5);
+            var dot=new ScaleTransform();
+            seekDot.RenderTransform=dot;
+            ScaleCue(dot,.52,1,.062,166);
+        }
     }
     void TrackPointer(MediaInfo track,Point point){
         if(seekSurface is not {} area||seekLabel==null||seekHint==null||seekDot==null||!SameTrack(media,track))return;
@@ -88,7 +128,8 @@ internal partial class Notch
     }
     Border TimelineBar(MediaInfo track,bool slim,Border? container=null){
         double height=slim?2.5:3.5;
-        progressFill=new Border{Height=height,CornerRadius=new(3),HorizontalAlignment=HorizontalAlignment.Left,
+        elapsedScale=new ScaleTransform();
+        progressFill=new Border{Height=height,CornerRadius=new(3),HorizontalAlignment=HorizontalAlignment.Left,RenderTransform=elapsedScale,
             Background=new LinearGradientBrush(Color.FromRgb(249,143,126),Color.FromRgb(255,200,145),0)};
         railScale=new ScaleTransform();
         var rail=new Border{Height=height,Background=Line,CornerRadius=new(3),Child=progressFill,

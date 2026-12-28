@@ -65,6 +65,7 @@ internal partial class Notch
         // Keep the rim on the moving edge while the content is laid out only once.
         rim.RenderTransform=lift;rim.Child=glint;
         frame.Children.Add(glimmer);
+        SetupHighlight();
         frame.Children.Add(rim);
     }
     void PaintOutline(double f)
@@ -75,20 +76,30 @@ internal partial class Notch
         double y=CapsuleGap*u;
         double mid=(frame.ActualWidth>0?frame.ActualWidth:Width)/2;
         water.Follow(mid+value.Width*.5-Shoulder,y,h,value.Visible);
-        lift.Y=y;
+        if(lift.Y!=y)lift.Y=y;
         if(songLinks.Count>0)MoveSong(f);
-        frame.Opacity=value.Visible;
+        if(frame.Opacity!=value.Visible)frame.Opacity=value.Visible;
         if(end.Height>0&&glint.Kind!=LightKind.Off){
             double sx=(value.Width-2*Shoulder)/(end.Width-2*Shoulder);
             double sy=h/end.Height;
-            rimScale.ScaleX=sx;rimScale.ScaleY=sy;
+            if(rimScale.ScaleX!=sx)rimScale.ScaleX=sx;
+            if(rimScale.ScaleY!=sy)rimScale.ScaleY=sy;
             // Keep a subtle line while the old and new curvatures differ most.
             double fit=Math.Min(Math.Min(sx,sy),1/Math.Max(1,Math.Max(sx,sy)));
-            rim.Opacity=.18+.82*Ease((fit-.25)/.69);
-        }else {rimScale.ScaleX=rimScale.ScaleY=1;rim.Opacity=1;}
+            double tone=.24+.76*Soften((fit-.23)/.74);
+            if(rim.Opacity!=tone)rim.Opacity=tone;
+        }else if(rimScale.ScaleX!=1||rimScale.ScaleY!=1||rim.Opacity!=1){
+            rimScale.ScaleX=rimScale.ScaleY=1;rim.Opacity=1;
+        }
         if(h<.5||value.Visible<.003){frame.Clip=Geometry.Empty;StyleCapsule(Geometry.Empty,0,0,0);return;}
         double left=mid-value.Width/2+Shoulder,right=2*mid-left;
-        double bottom=y+h,r=Math.Min(h*.5,25),t=Math.Min(h*.39,Shoulder);
+        // Round the change from semicircular ends into panel corners.
+        // A hard min() otherwise has a visible kink at height 50.
+        static double Limit(double a,double b,double softness){
+            double d=Math.Max(0,softness-Math.Abs(a-b));
+            return Math.Min(a,b)-d*d/(4*softness);
+        }
+        double bottom=y+h,r=Limit(h*.5,25,3.1),t=Limit(h*.39,Shoulder,1.85);
         // Opposite tangents at the top make the two silhouettes meet smoothly.
         double dx=r*u-t*(1-u),dy=r*u+t*(1-u);
         var g=new StreamGeometry();
@@ -105,7 +116,7 @@ internal partial class Notch
         }
         g.Freeze();frame.Clip=g;StyleCapsule(g,u,value.Visible,h);
     }
-    void Resize(double width,double height,bool motion){
+    void Resize(double width,double height,bool motion,long requested=0){
         bool hidden=shape==Shape.Hidden;
         bool capsule=shape==Shape.Panel||prefs.Floating;
         double w=hidden?92:Math.Ceiling(width)+2*Shoulder;
@@ -135,8 +146,21 @@ internal partial class Notch
             return;
         }
         PlanMotion(from,next,vx,vy);
+        // WPF attaches the clock at the next composition pass. Count the
+        // work already spent building this view, and avoid an extra duplicate
+        // rest frame. Bound the lead even on a cold layout or a busy desktop.
+        double elapsed=requested==0?0:System.Diagnostics.Stopwatch.GetElapsedTime(requested).TotalMilliseconds;
+        // At rest start with about one physical pixel of movement rather
+        // than a sub-pixel duplicate. Never skip the turn on a reversal.
+        bool turning=Math.Max(Math.Abs(vx),Math.Abs(vy))>.15;
+        double lead=turning?Math.Clamp(elapsed,1.3,3.2):Math.Clamp(elapsed,3,8.6);
+        if(!turning){
+            double pixel=.87/VisualTreeHelper.GetDpi(this).DpiScaleY;
+            while(lead<9.6&&Math.Max(Math.Abs(vertical.At(lead/motionMs)-from.Height),
+                Math.Abs(horizontal.At(lead/motionMs)-from.Width))<pixel)lead+=.6;
+        }
         var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(motionMs)){
-            FillBehavior=FillBehavior.Stop};
+            BeginTime=TimeSpan.FromMilliseconds(-lead),FillBehavior=FillBehavior.Stop};
         phase.Completed+=(_,_)=>{
             if(id!=motionId||closing)return;
             start=end;
@@ -147,8 +171,7 @@ internal partial class Notch
         BeginAnimation(PhaseProperty,phase,HandoffBehavior.SnapshotAndReplace);
         PaintOutline(0);
         if(!hidden&&outgoing.Child==null&&from.Visible<.99)
-            content.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(145)){
-                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
+            content.BeginAnimation(OpacityProperty,Travel(Math.Clamp(from.Visible,0,1),1,138,Dissolve));
     }
     readonly DispatcherTimer desktopRefresh=new(){Interval=TimeSpan.FromMilliseconds(32)};
     nint foregroundHook,locationHook,minimizeHook;

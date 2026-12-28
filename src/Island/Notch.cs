@@ -63,7 +63,7 @@ internal partial class Notch
         // Symmetric transparent gutters leave the island on the monitor centerline.
         Width=BodyLimit+2*96;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
         ShowInTaskbar=false;ShowActivated=false;AllowsTransparency=true;
-        Background=Brushes.Transparent;Topmost=!test;FontFamily=new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");FontSize=13;Foreground=White;
+        Background=Brushes.Transparent;Topmost=!test;FontFamily=uiFamily;FontSize=13;Foreground=White;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
         SetupMotion();
         if(leader==this)InitRoutes();
@@ -84,19 +84,24 @@ internal partial class Notch
         tick.Tick+=(_,_)=>Tick();
         expiry.Tick+=(_,_)=>{expiry.Stop();SyncMessagePause();if(logic.Expire(Now))Each(n=>n.Draw(true,true));Schedule();};
         SourceInitialized+=(_,_)=>StartHost();
+        if(this==leader)Loaded+=QueueMotionPrimer;
         Closed+=(_,_)=>{leave.Stop();ResetPanelLeave();StopHost();};
     }
     void Draw(bool motion=true,bool alertsOnly=false)
     {
         if(closing)return;
+        long requested=System.Diagnostics.Stopwatch.GetTimestamp();
         var prev=shape;
+        enteringApps=motion&&Animate?PendingMask&~pendingMask:0;
         if(!logic.Alerts||logic.Quiet||!DetailHere)ReleaseHold();
         shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
         bool reuse=alertsOnly&&prev==shape&&(shape==Shape.Peek||shape==Shape.Panel&&view!=View.History);
         if(!reuse){
+            CaptureNavigation(prev,motion);
             EndTrackChange();
             ClearDropFlight();shelfBadge=null;
             PrepareNumbers(prev,motion);
+            CapturePlayback(motion&&prev==shape);
             summaryPending=false;
             pendingHost=null;
             PrepareContentFade(prev,motion);
@@ -112,10 +117,11 @@ internal partial class Notch
             // Keep the existing compact content while it recedes, without retaining alerts.
             notices.Child=null;
             if(prev is not (Shape.Hidden or Shape.Compact or Shape.Peek))page.Child=null;
-            Resize(70,5,motion);return;
+            Resize(70,5,motion,requested);return;
         }
         if(!reuse){
             StopBreathing();
+            favoriteCells=null;
             musicQuotaText=null;musicLogo=taskMark=null;artistSlot=null;durationText=null;
             songParts.Clear();
             clocks.Clear();
@@ -127,7 +133,7 @@ internal partial class Notch
         }
         if(shape==Shape.Bar){
             notices.Child=null;
-            Resize(70,prefs.Floating?7:5,motion);return;
+            Resize(70,prefs.Floating?7:5,motion,requested);return;
         }
         // Keep a card already under the pointer where it is. A notice that
         // arrives *during* a preview grows down, preserving the original hit targets.
@@ -144,11 +150,11 @@ internal partial class Notch
         FitHourlyView(show);
         page.Child?.Measure(free);
         var main=page.Child?.DesiredSize??default;
-        RenderNotices(show,Math.Max(48,Height-20-main.Height-pad*2),prev==shape||prev is Shape.Peek or Shape.Alerts&&shape is Shape.Peek or Shape.Alerts);
+        RenderNotices(show,Math.Max(48,Height-20-main.Height-pad*2),prev==shape||prev is Shape.Peek or Shape.Alerts&&shape is Shape.Peek or Shape.Alerts,motion);
         notices.Child?.Measure(free);
         var extra=notices.Child?.DesiredSize??default;
         var size=new Size(Math.Max(main.Width,extra.Width),main.Height+extra.Height);
-        Resize(Math.Max(size.Width,shape==Shape.Compact?124:0),size.Height+pad*2,motion);
+        Resize(Math.Max(size.Width,shape==Shape.Compact?124:0),size.Height+pad*2,motion,requested);
     }
     void Open(View which)
     {
@@ -263,8 +269,11 @@ internal partial class Notch
         if(progressFill==null||media==null||media.Duration.TotalSeconds<=0)return;
         double seconds=Math.Clamp(media.Position.TotalSeconds+(media.Playing?(Now-mediaAt)/1000d:0),0,media.Duration.TotalSeconds);
         if(scrubbing&&!seekAway)seconds=scrubFraction*media.Duration.TotalSeconds;
-        progressFill.Width=FullWidth*seconds/media.Duration.TotalSeconds;
-        if(positionText!=null)positionText.Text=Format(TimeSpan.FromSeconds(seconds));
+        PositionRail(seconds,media.Duration.TotalSeconds,media.Playing);
+        if(positionText!=null){
+            var value=Format(TimeSpan.FromSeconds(seconds));
+            if(value!=positionText.Text)positionText.Text=value;
+        }
     }
     static string Format(TimeSpan t)=>$"{(int)t.TotalMinutes}:{t.Seconds:00}";
     void Notify(string title,string body,int channel)
@@ -372,7 +381,7 @@ internal partial class Notch
             var task=ShowGreeting?leader.greeting:(agent.NeedsInput?"等你操作 · ":"")+TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
             // Give the selected period its natural width. Only the task title
             // may ellipsize, even with two unread app buttons beside the quota.
-            FrameworkElement taskLabel=Text(task,13,White,true,170);
+            FrameworkElement taskLabel=RefreshInk(Text(task,13,White,true,170),"task");
             if(agent.Working&&agent.Activities.FirstOrDefault()?.Started is {} start){
                 var clock=ClockLabel(now=>DurationLabel(start,now,true),11.5,Grey,true);
                 clock.MinWidth=(DateTimeOffset.Now-start).TotalHours>=1?55:33;
@@ -384,7 +393,7 @@ internal partial class Notch
             summary.MaxWidth=BodyLimit-2*Shoulder-32-25-CompactExtras-6;
             row=Row(ChatGptIcon(),Space(9),summary);
         }else{
-            row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
+            row=Row(RefreshInk(Text(leader.greeting,13,White,true),"greeting"),CompactDivider(),WeatherArt(Current,23),Space(9),RefreshInk(Text(WeatherLabel,13.5,White,true),"sky"));
             if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Temperature(w,14));}
         }
         if(shelf.Files.Count>0)row.Children.Add(MarginOf(ShelfShortcut,8));
@@ -395,7 +404,7 @@ internal partial class Notch
     FrameworkElement CodexSummary()
     {
         var sub=agent.Titles.Length>0?$"Codex  ·  {agent.Titles.Length} 项  ·  {agent.Status}":"Codex";
-        var title=Text(TaskLabel,14,White,true);
+        var title=RefreshInk(Text(TaskLabel,14,White,true),"task");
         if(opened)title.ToolTip=TaskLabel;
         var lines=Stack(title,Space(0,3),TaskCaption(sub));
         lines.VerticalAlignment=VerticalAlignment.Center;

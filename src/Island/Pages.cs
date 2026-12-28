@@ -25,7 +25,8 @@ internal partial class Notch
                 Icon(view switch {View.Settings=>"\uE713",View.Shelf=>"\uE8B7",View.Clipboard=>"\uE77F",View.Tools=>"\uE90F",_=>main==Mode.Weather?"\uE9CA":"\uEC4F"},16,accent));
             header.Children.Add(Space(8));
         }
-        header.Children.Add(Text(title,14,accent,true));
+        var heading=Text(title,14,accent,true);
+        header.Children.Add(heading);
         AddPending(header);
         var controls=Row(Symbol("\uE708",logic.Quiet?"关闭勿扰":"开启勿扰",Mute,logic.Quiet?Mint:Grey,15,logic.Quiet?Selection:null,28),
             Space(4),Symbol("\uE713","设置",()=>Go(View.Settings),selected==View.Settings?Mint:Grey,15,selected==View.Settings?Selection:null,28),
@@ -36,19 +37,21 @@ internal partial class Notch
             View.History=>HistoryPage(),View.QuietHours=>QuietPage(),View.Shelf=>ShelfPage(),View.Clipboard=>ClipboardPage(),View.Tools=>ToolsPage(),View.Settings=>SettingsPage(),View.Location=>LocationPage(),View.Player=>Player(),View.Messages=>MessagesPage(),View.Wellness=>WellnessPage(),
             _=>main switch {Mode.Music=>Player(),Mode.Codex=>Tasks(),_=>WeatherPage()}
         };
+        PresentPanel(heading,body,selected);
         p.Children.Add(body);
         if(selected==View.Home){
             if(main!=Mode.Codex&&agent.Running){p.Children.Add(Divider());p.Children.Add(CodexSummary());}
             if(main!=Mode.Weather){p.Children.Add(Divider());p.Children.Add(WeatherSummary(true));}
         }
         p.Children.Add(Divider());
-        var nav=Row();
+        var fill=accent==Mint?Selection:accent==Orange?B("#36241F"):B("#382D1A");
+        var nav=navigationRail=new NavigationRail((int)selected,fill,markerSource,navigating||markerSource.HasValue);
         foreach(var (id,name) in new[]{(View.Home,label),(View.Shelf,"暂存"+(shelf.Files.Count>0?$" {shelf.Files.Count}":"")),(View.Clipboard,"剪贴板"),(View.Tools,"工具")}){
             if(nav.Children.Count>0)nav.Children.Add(Space(4));
             var active=id==selected;
             var caption=Text(name,13,active?accent:Grey,active);
             if(id==View.Shelf)shelfBadge=caption;
-            nav.Children.Add(Btn(caption,()=>Go(id),active?(accent==Mint?Selection:accent==Orange?B("#36241F"):B("#382D1A")):null,name,85,32));
+            nav.Children.Add(Btn(caption,()=>Go(id),null,name,85,32));
         }
         p.Children.Add(nav);
         return MarginOf(p,20,10,20,14);
@@ -59,7 +62,7 @@ internal partial class Notch
         var list=Stack();
         string status=agent.Titles.Length==0?TaskLabel:$"{agent.Titles.Length} 项任务  ·  {agent.Status}";
         if(agent.Activities.Length>1)status=$"{agent.Titles.Length} 项任务";
-        FrameworkElement statusLine=Text(status,15,White,true,192);
+        FrameworkElement statusLine=RefreshInk(Text(status,15,White,true,192),"status");
         if(agent.Working)statusLine=Row(TaskProgress(),Space(10),statusLine);
         statusLine.HorizontalAlignment=HorizontalAlignment.Left;
         list.Children.Add(Split(statusLine,Number(QuotaText(),"quota")));
@@ -209,7 +212,7 @@ internal partial class Notch
     FrameworkElement SettingsPage()
     {
         Grid Option(string label,string value,Action click,bool active=false){
-            var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label,height:26);
+            var b=Btn(RefreshInk(Text(value,12,active?Mint:White,false,175),label),click,active?Selection:Muted,label,height:26);
             b.Padding=new(9,3,9,3);
             return MarginOf(Split(Text(label,13),b),0,1,0,2);
         }
@@ -220,7 +223,7 @@ internal partial class Notch
             Save();Each(n=>n.Draw());
         }
         var light=Row(Btn(Text("预览 6 秒",12,White),PreviewLight,Muted,"预览跑马灯",76,30),Space(6),
-            Btn(Text(levels[prefs.LightLevel],12,Mint),CycleLight,Selection,"跑马灯亮度",61,30));
+            Btn(RefreshInk(Text(levels[prefs.LightLevel],12,Mint),"level"),CycleLight,Selection,"跑马灯亮度",61,30));
         var p=Stack(
             Option("常态与悬停外形",prefs.Floating?"胶囊刘海":"瀑布刘海",()=>{prefs.Floating=!prefs.Floating;Save();Each(n=>n.Draw());},true),
             MarginOf(Split(Text("通知与任务跑马灯",13),light),0,1,0,3),
@@ -236,7 +239,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.4.3",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.5.0",12,Grey),0,8,0,5));
         return p;
     }
 }

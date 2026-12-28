@@ -83,10 +83,13 @@ internal partial class Notch
         RevealParts(songLeaving,1-Ease(ms/(compact?46:35)));
         RevealParts(songEntering,Ease((ms-(compact?81:42))/(compact?54:72)));
         double t=Math.Min(1,ms/flightMs);
-        double p=1-(1-t)*(1-t)*(1-t)*(1+1.9*t);
+        double u=1-t,p=1-u*u*u*(1+3*t);
         foreach(var item in songLinks){
             var a=item.Start;var b=item.Destination;
             double x=a.X+(b.X-a.X)*p,y=a.Y+(b.Y-a.Y)*p;
+            // Give both layers the same shallow arc, with zero endpoint velocities.
+            double bow=Math.Min(2.45,Math.Abs(b.X-a.X)*.04);
+            y-=bow*(4*p*(1-p));
             double h=a.Height+(b.Height-a.Height)*p;
             double k=h/item.OldLayout.Height;
             item.Out.Matrix=new(k,0,0,k,x-item.OldLayout.X,y-item.OldLayout.Y);

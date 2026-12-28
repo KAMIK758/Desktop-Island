@@ -63,9 +63,9 @@ internal partial class Notch
             };
             button.MouseEnter+=(_,_)=>Feedback(camera,1,126);
             button.MouseLeave+=(_,_)=>Feedback(camera,0,154);
-            button.PreviewMouseLeftButtonDown+=(_,_)=>Feedback(camera,-1,61);
-            button.PreviewMouseLeftButtonUp+=(_,_)=>Feedback(camera,button.IsMouseOver?1:0,185);
-            button.LostMouseCapture+=(_,_)=>Feedback(camera,button.IsMouseOver?1:0,159);
+            button.PreviewMouseLeftButtonDown+=(_,_)=>Feedback(camera,-1,74);
+            button.PreviewMouseLeftButtonUp+=(_,_)=>Feedback(camera,button.IsMouseOver?1:0,216);
+            button.LostMouseCapture+=(_,_)=>Feedback(camera,button.IsMouseOver?1:0,201);
             Children.Add(button);
         }
         static void Describe(Button target,bool camera,CaptureGroup state,bool busy){
@@ -112,8 +112,9 @@ internal partial class Notch
             double current=(double)GetValue(key);
             if(animate&&Math.Abs(value-current)>.001){
                 SetValue(key,value);
-                BeginAnimation(key,new DoubleAnimation(current,value,TimeSpan.FromMilliseconds(ms)){
-                    FillBehavior=FillBehavior.Stop,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+                bool hover=key==MicHover||key==CamHover;
+                double lift=hover&&current<-.05&&value>=0?(value-current)*.087:0;
+                BeginAnimation(key,Travel(current,value,ms,hover?Float:Dissolve,lift));
             }else{
                 BeginAnimation(key,null);SetValue(key,value);
             }
@@ -149,11 +150,13 @@ internal partial class Notch
             var dest=poses[(int)mode];
             for(int i=0;i<axes.Length;i++){
                 double delta=Math.Abs(dest[i]-live[i]);
-                double delay=(i is X2 or R2 or CamSize)&&next==Mode.Menu ? .07 : 0;
-                double bump=i==Menu||next==Mode.Empty?0:Math.Min(i is X or X2?2.9:1.2,delta*.063);
+                bool far=i is X2 or R2 or CamSize;
+                double delay=next==Mode.Menu?(far?.083:0):before==Mode.Menu&&!far?.043:0;
+                double bump=i==Menu||next==Mode.Empty?0:Math.Min(i is X or X2?2.8:1.05,delta*(i is R or R2?.048:.065));
                 axes[i]=new SpringAxis(live[i],dest[i],ms,.58+delay,bump,axes[i].Speed(progress));
             }
-            BeginAnimation(ProgressProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){FillBehavior=FillBehavior.Stop},
+            BeginAnimation(ProgressProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){
+                BeginTime=TimeSpan.FromMilliseconds(-3),FillBehavior=FillBehavior.Stop},
                 HandoffBehavior.SnapshotAndReplace);
             MoveTo(0);
         }
@@ -170,17 +173,26 @@ internal partial class Notch
         }
         // Shell, satellites and hover ink have independent clocks. Sample
         // them together just before the compositor presents this frame.
-        bool queued;
+        bool queued,dirty;
+        // Coalesce the shell edge and all eight liquid axes into one layer.
+        // Keep a single subscription for the stroke, then disconnect at rest.
         void QueuePaint(){
-            if(queued||stopped)return;
-            if(!IsLoaded){Paint();return;}
-            queued=true;
-            CompositionTarget.Rendering+=PaintFrame;
+            if(stopped)return;
+            if(!IsLoaded){PaintNow();return;}
+            dirty=true;
+            if(queued)return;
+            queued=true;CompositionTarget.Rendering+=PaintFrame;
         }
-        void PaintFrame(object? sender,EventArgs args)=>PaintNow();
-        void PaintNow(){
+        void PaintFrame(object? sender,EventArgs args){
+            if(!dirty||!IsLoaded||stopped){DetachPaint();return;}
+            dirty=false;Paint();
+        }
+        void DetachPaint(){
             if(queued){CompositionTarget.Rendering-=PaintFrame;queued=false;}
-            Paint();
+            dirty=false;
+        }
+        void PaintNow(){
+            DetachPaint();Paint();
         }
         static bool Inside(Rect rect,Point p){
             if(rect.IsEmpty)return false;
@@ -191,12 +203,13 @@ internal partial class Notch
         internal bool Contains(Point p)=>IsHitTestVisible&&(Inside(Near,p)||Inside(Far,p)||path.Contains(p));
         static void Place(Button b,TranslateTransform move,double x,double y,bool ready){
             if(ready){move.X=x-ButtonSize*.5;move.Y=y-ButtonSize*.5;}
-            b.IsHitTestVisible=ready;
-            b.Visibility=ready?Visibility.Visible:Visibility.Hidden;
+            if(b.IsHitTestVisible!=ready)b.IsHitTestVisible=ready;
+            var next=ready?Visibility.Visible:Visibility.Hidden;
+            if(b.Visibility!=next)b.Visibility=next;
         }
         internal void Stop(){
             stopped=true;
-            if(queued){CompositionTarget.Rendering-=PaintFrame;queued=false;}
+            DetachPaint();
             foreach(var key in new[]{ProgressProperty,MicHover,CamHover,MicUse,CamUse,MicBlock,CamBlock})BeginAnimation(key,null);
             Request=null;
         }

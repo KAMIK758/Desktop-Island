@@ -61,7 +61,7 @@ internal partial class Notch
     FrameworkElement WeatherSummary(bool interactive)
     {
         var w=Current;
-        var details=Row(WeatherArt(w,24,interactive),Space(9),Text(WeatherLabel,13,White,true));
+        var details=Row(WeatherArt(w,24,interactive),Space(9),RefreshInk(Text(WeatherLabel,13,White,true),"sky"));
         if(!interactive&&w!=null)
             return ForecastOnHover(Split(details,PreviewTemperature(w,15)),w);
         if(w!=null){
@@ -93,7 +93,7 @@ internal partial class Notch
         }
         var w=Current;
         var subtitle=leader.weatherBusy?"正在刷新…":w==null?"暂时无法获取天气":$"{(leader.offline?"离线缓存":"更新于")}  {w.Time.LocalDateTime:HH:mm}";
-        var info=Stack(Split(Row(WeatherArt(w,54,true),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),Text(WeatherLabel,13,Grey))),Temperature(w,33)),
+        var info=Stack(Split(Row(WeatherArt(w,54,true),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),RefreshInk(Text(WeatherLabel,13,Grey),"sky"))),Temperature(w,33)),
             MarginOf(Split(Text(subtitle,12,Grey),Row(Symbol("\uE72C","刷新天气",async()=>await RefreshWeather(),Grey,14),Space(5),Btn(Text("更换地点",12),()=>Go(View.Location),Muted))),0,8));
         var p=Stack(w==null?info:ForecastOnHover(info,w));
         p.Children.Add(Credit());
