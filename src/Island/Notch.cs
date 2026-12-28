@@ -71,9 +71,7 @@ internal partial class Notch
         shell.MouseRightButtonDown+=(_,e)=>{if(!opened){Open(View.Settings);e.Handled=true;}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){Collapse();e.Handled=true;}};
         Deactivated+=(_,_)=>{if(!test&&!dragging&&!modal&&opened)Collapse();};
-        shell.AllowDrop=true;
-        shell.PreviewDragEnter+=FileOver;shell.PreviewDragOver+=FileOver;shell.PreviewDrop+=FileDrop;
-        shell.DragLeave+=(_,_)=>{if(dragOpen&&!dragging)Ui(()=>{if(dragOpen&&!OnIsland(Mouse.GetPosition(this)))Collapse();});};
+        SetupFileHover();
         tick.Tick+=(_,_)=>Tick();
         expiry.Tick+=(_,_)=>{expiry.Stop();SyncMessagePause();if(logic.Expire(Now))Each(n=>n.Draw(true,true));Schedule();};
         SourceInitialized+=(_,_)=>StartHost();
@@ -149,7 +147,7 @@ internal partial class Notch
     void Collapse()=>CollapseCore(true);
     void CollapseCore(bool restore)
     {
-        opened=false;dragOpen=false;peek=false;hover.Stop();leave.Stop();
+        opened=false;dragOpen=receivingDrop=false;peek=false;hover.Stop();leave.Stop();
         ResetClipboard();
         if(!test){
             SetStyle(handle,-20,GetStyle(handle,-20)|0x08000000);

@@ -13,7 +13,7 @@ using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-static class Integration
+static partial class Integration
 {
     static string root="";
     static bool renderSamples;
@@ -205,13 +205,14 @@ static class Integration
             var assembly=Assembly.LoadFrom(binary);
             if(checkTray)return VerifyTray(assembly);
             bool pointer=args.Length==2&&args[1]=="--pointer";
+            bool drops=args.Length==2&&args[1]=="--drop-probe";
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(pointer)Call(win,"PrepareDisplayCheck");
+            if(pointer||drops)Call(win,"PrepareDisplayCheck");
             win.Loaded+=async(_,_)=>{
                 try {
-                    if(pointer)await PointerProbe(win);else await Test(win,assembly);
+                    if(drops)await DropProbe(win);else if(pointer)await PointerProbe(win);else await Test(win,assembly);
                     Log("PASS");app.Shutdown(0);
                 }catch(Exception ex){Log(ex.ToString());app.Shutdown(1);}
             };
@@ -302,7 +303,17 @@ static class Integration
         var sample=Tasks("整理装配图纸与明细表");
         Put("agent",sample);Image(win,shell,"coding");Call(win,"Open",Id("Home"));Image(win,shell,"tasks");
         var song=New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
+        var paused=New("MediaInfo","远山来信","示例歌手",false,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
+        Put("agent",New("CodexState",true,"本周剩余 72%","本周剩余 72%   ·   周五 18:00 重置","暂无任务",Array.Empty<string>(),true));
+        Put("media",paused);
+        Image(win,shell,"paused-row");
+        var entry=Children(shell).OfType<Button>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="打开音乐播放器");
+        entry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Image(win,shell,"paused-player");
+        Yes(Get(win,"view").ToString()=="Player"&&Get(win,"media")==paused,"Paused row navigates without playback");
+        Put("agent",sample);
         Put("media",song);
+        Go("Home");
         Image(win,shell,"player");Call(win,"Collapse");Image(win,shell,"music");
         Call(win,"Notify","微信 · 小林","图纸收到了，明天一起看。",0);Call(win,"Notify","已接通电源   72%","",1);
         Image(win,shell,"notices");

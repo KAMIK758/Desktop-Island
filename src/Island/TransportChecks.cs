@@ -116,6 +116,30 @@ internal partial class Notch
             n.prefs.Launch.Clear();
             n.Open(View.Home);Redraw();
             Check(n.opened&&n.shape==Shape.Panel&&!Wheel(-120)&&!n.previewPlayer,"Expanded panel unaffected");
+            var originalPlace=n.prefs.Place;
+            int before=actions.Count;
+            foreach(var source in new[]{"Codex","weather","no city"}){
+                n.prefs.Place=source=="no city"?null:originalPlace;
+                n.Agent(work with{Running=source=="Codex"});
+                string title=source=="weather"?new string('歌',90):song.Title;
+                n.Music(song with{Playing=false,Title=title});
+                foreach(var (x,region) in new[]{(12d,"cover"),(43d,"title"),(FullWidth-3,"right edge")}){
+                    n.Go(View.Home);Redraw();
+                    var row=Key("打开音乐播放器");
+                    var label=Tree(row).OfType<TextBlock>().Single(t=>t.Text==title);
+                    Check(!Has("返回音乐")&&Math.Abs(row.ActualWidth-FullWidth)<1&&
+                        label.ActualWidth<=FullWidth-33&&label.TextTrimming==TextTrimming.CharacterEllipsis,
+                        source+" full-width paused row and bounded title");
+                    var point=row.TranslatePoint(new Point(x,row.ActualHeight/2),n);
+                    var target=n.InputHitTest(point) as DependencyObject;
+                    while(target!=null&&target is not Button)target=VisualTreeHelper.GetParent(target);
+                    Check(n.OnIsland(point)&&target==row,source+" row hit at "+region);
+                    ((Button)target!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Redraw();
+                    Check(n.opened&&n.view==View.Player&&n.media?.Playing==false&&Key("播放").IsEnabled&&actions.Count==before,
+                        source+" "+region+" opens player without playback");
+                }
+            }
+            n.prefs.Place=originalPlace;
             n.Collapse();n.testTransport=null;
         }
     }

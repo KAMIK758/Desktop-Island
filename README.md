@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.2.4
+# 灵动岛 · Desktop Island v1.2.5
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 滚轮切换音乐和常用应用
+## 整行进入播放器
 
-- 预览中向下滚动进入播放器，向上滚动访问可自定义的应用列表。
-- 支持直接切歌和暂停。中键切换改为短暂动画反馈。
+- 点击已暂停歌曲的封面、歌名或旁边的空白，即可进入岛内播放器。
+- 把文件拖放区域向上延伸至屏幕顶边，普通点击范围保持不变。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.4) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.5) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

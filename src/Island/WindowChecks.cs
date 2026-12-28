@@ -59,6 +59,11 @@ internal partial class Notch
                     "No early click capture, no area below the strip");
                 var real=new System.Drawing.Point(bounds.Left+bounds.Width/2,bounds.Top);
                 Assert(n.OverEdge(real)&&!n.OverEdge(new(real.X+70,real.Y)),"Screen coordinates include top pixel only above the bar");
+                Assert(!n.InDropGap(At(0,0)),"No drop overlay before mouse down");
+                SetDropButton(true);
+                Assert(n.InDropGap(At(0,0))&&n.InDropGap(At(34,7))&&!n.InDropGap(At(36,0))&&!n.InDropGap(At(0,8))&&
+                    !n.InDropGap(At(0,-1))&&!n.OverInteractiveArea(At(0,0)),"File gap reaches top only within bar width");
+                SetDropButton(false);
                 Middle(n);Assert(n.UseSlim&&windowChoices.Count==0,"Middle click ignored before preview");
                 Preview(n,true);
                 Assert(n.OverInteractiveArea(At(0,0))&&!n.OverInteractiveArea(At(36,0))&&n.shape==Shape.Peek,
@@ -97,6 +102,9 @@ internal partial class Notch
                 await Position(a,work);
                 Assert(n.maxOwner==key&&!n.UseSlim,"Restore then maximize keeps choice");
                 await Position(a,bounds);
+                SetDropButton(true);
+                Assert(!n.InDropGap(At(0,0)),"Hidden monitor ignores drag");
+                SetDropButton(false);
                 Assert(n.shape==Shape.Hidden&&!n.maxOwner.Valid&&!n.InTopZone(At(0,0)),"Fullscreen excludes top area and window shortcut");
                 await Position(a,work);
                 prefs.Floating=false;Update();
@@ -109,6 +117,10 @@ internal partial class Notch
                 n.Open(View.Home);n.Draw(false);n.UpdateLayout();
                 Assert(!n.InTopZone(At(0,0))&&!n.OverInteractiveArea(At(0,0))&&n.content.Margin.Top==2&&
                     n.content.Margin.Bottom==2,"Expanded panel keeps its transparent gap and vertical padding");
+                SetDropButton(true);
+                Assert(n.InDropGap(At(0,0))&&!n.InDropGap(At(n.dropBridge.Width/2+1,2)),"Open panel has drag-only top coverage");
+                SetDropButton(false);
+                Assert(!n.InDropGap(At(0,0)),"End of drag restores click-through");
                 n.Collapse();Update();
                 Preview(n,true);Middle(n);Preview(n,false);
                 a.Close();await Task.Delay(230);Update();

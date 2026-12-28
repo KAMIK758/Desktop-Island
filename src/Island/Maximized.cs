@@ -90,11 +90,14 @@ internal partial class Notch
         if(!peek||topWidth==0)topWidth=Math.Max(0,width-2*Shoulder);
         edgeBridge.Width=topWidth;
         edgeBridge.Visibility=EdgeActive&&peek?Visibility.Visible:Visibility.Collapsed;
+        dropBridge.Width=Math.Max(0,width-2*Shoulder);
+        RefreshDropBridge();
         leader.UpdateEdgeWatch();
     }
     void UpdateEdgeWatch(){
         if(leader!=this||!HoverEnabled||closing)return;
-        edgeWatch.IsEnabled=members.Any(n=>!n.closing&&n.EdgeActive);
+        edgeWatch.IsEnabled=members.Any(n=>!n.closing&&(n.EdgeActive||n.MayBridgeDrop));
+        if(!edgeWatch.IsEnabled)SetDropButton(false);
     }
     void ChangeHover(bool inside){
         if(!HoverEnabled)return;
@@ -108,6 +111,8 @@ internal partial class Notch
     }
     void SetupHover(){
         if(leader==this)edgeWatch.Tick+=(_,_)=>{
+            SetDropButton(MouseDownAnywhere()&&!members.Any(n=>n.dragging||n.moving));
+            if(!members.Any(n=>n.EdgeActive))return;
             var p=Forms.Cursor.Position;
             foreach(var n in members){
                 if(!n.EdgeActive||n.closing)continue;

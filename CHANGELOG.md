@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.5](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.5) · 整行进入播放器
+
+- 点击已暂停歌曲的封面、歌名或旁边的空白，即可进入岛内播放器。
+- 把文件拖放区域向上延伸至屏幕顶边，普通点击范围保持不变。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.5) · [与 v1.2.4 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.4...v1.2.5)
+
 ## [v1.2.4](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.4) · 滚轮切换音乐和常用应用
 
 - 预览中向下滚动进入播放器，向上滚动访问可自定义的应用列表。

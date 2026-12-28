@@ -74,7 +74,14 @@ internal partial class Notch
         if(media!=null&&media.Playing==false)list.Children.Add(ResumeRow());
         return list;
     }
-    FrameworkElement ResumeRow()=>MarginOf(Split(Row(Cover(media,25),Space(9),Text(media?.Title??"",12,Grey,false,225)),Btn(Text("返回音乐",12,Orange),()=>Go(View.Player),Muted)),0,10);
+    FrameworkElement ResumeRow()
+    {
+        var track=Split(MarginOf(Cover(media,25),0,0,9),Text(media?.Title??"",12,Grey),fitStart:true);
+        var row=Btn(track,()=>Go(View.Player),null,"打开音乐播放器",FullWidth,31);
+        row.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        row.ToolTip=null;
+        return MarginOf(row,0,10);
+    }
     FrameworkElement Player()
     {
         if(media==null)return Stack(Text("未连接音乐播放器",16,White,true),MarginOf(Text("在 QQ 音乐播放歌曲，并开启系统媒体控制。",13,Grey),0,8,0,12));
@@ -90,24 +97,6 @@ internal partial class Notch
         p.Children.Add(Center(TransportControls(m)));
         return p;
     }
-    bool dragOpen;
-    void FileOver(object sender,DragEventArgs e)
-    {
-        bool can=!dragging&&e.Data.GetDataPresent(DataFormats.FileDrop)&&(e.AllowedEffects&DragDropEffects.Copy)!=0;
-        e.Effects=can?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
-        if(can&&(!opened||view!=View.Shelf)){dragOpen=!opened;opened=true;Go(View.Shelf);}
-    }
-    void FileDrop(object sender,DragEventArgs e)
-    {
-        e.Handled=true;e.Effects=DragDropEffects.None;
-        if(dragging||(e.AllowedEffects&DragDropEffects.Copy)==0)return;
-        try{
-            if(e.Data.GetData(DataFormats.FileDrop) is string[] files){
-                shelf.Add(files);e.Effects=DragDropEffects.Copy;
-                dragOpen=false;opened=true;Go(View.Shelf);
-            }
-        }catch{Notify("文件暂存失败","",1);}
-    }
     void Source(FrameworkElement item,Func<IEnumerable<string>> select)
     {
         Point? start=null;
@@ -122,6 +111,7 @@ internal partial class Notch
             var paths=select().Where(Shelf.Exists).ToArray();
             if(paths.Length==0){Draw();return;}
             dragging=true;
+            leader.SetDropButton(false);
             try {
                 var data=new DataObject(DataFormats.FileDrop,paths);
                 var effect=DragDrop.DoDragDrop(item,data,DragDropEffects.Copy);
@@ -237,7 +227,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.4",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.5",12,Grey),0,8,0,5));
         return p;
     }
 }

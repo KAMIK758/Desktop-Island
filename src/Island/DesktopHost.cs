@@ -136,7 +136,7 @@ internal partial class Notch : Window
                 handled=WheelAtPoint(unchecked((short)((long)wp>>16)),point);
                 return 0;
             }
-            if(!OverInteractiveArea(point)){handled=true;return -1;}
+            if(!OverInteractiveArea(point)&&!InDropGap(point)){handled=true;return -1;}
         }
         return 0;
     }
@@ -147,10 +147,10 @@ internal partial class Notch : Window
     Desktop Detect()=>InspectDesktop(out _);
     void PollDesktop()
     {
-        if(!initialized||closing||modal||dragging)return;
+        if(!initialized||closing||modal||dragging||receivingDrop)return;
         if(opened){
             bool pressed=MouseDownAnywhere();
-            if(!outsideDown&&pressed&&!OnIsland(Mouse.GetPosition(this)))Collapse();
+            if(!outsideDown&&pressed&&!PointerOnPanel())Collapse();
             outsideDown=pressed;
             if(opened)return;
         }
