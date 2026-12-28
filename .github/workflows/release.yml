@@ -1,0 +1,103 @@
+name: Build and publish Windows installers
+run-name: "Desktop Island ${{ inputs.version }} • Windows x64"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version such as 1.6.0, or all for every unpublished tag"
+        required: true
+        default: "1.6.0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-island-official-releases
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: plan
+        name: Select confirmed tags without a published release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.version }}
+        run: ./.github/scripts/Select-Versions.ps1
+
+  build:
+    needs: select
+    if: needs.select.outputs.count != '0'
+    name: "Windows x64 · v${{ matrix.version }}"
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASE_VERSION: ${{ matrix.version }}
+      PINNED_COMMIT: ${{ matrix.commit }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      NUGET_PACKAGES: ${{ github.workspace }}\packages
+    steps:
+      - name: Load release tools from the dispatched revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: control
+          sparse-checkout: .github
+      - name: Check out the corresponding immutable source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Check source and run synthetic tests
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -cne $env:PINNED_COMMIT) { throw 'Unexpected revision.' }
+          $sdk = dotnet --list-sdks | ForEach-Object {
+            if ($_ -match '^(10\.0\.\d+)\s') { [version]$Matches[1] }
+          } | Sort-Object -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No .NET 10 SDK.' }
+          @{ sdk = @{version = "$sdk"; rollForward = 'disable'} } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM global.json
+          dotnet --version
+          dotnet run --project ./codextest/CodexTest.csproj -c Release
+          if ($LASTEXITCODE) { throw 'Codex tests failed.' }
+          foreach ($test in 'bridgetest/BridgeTest.csproj','nativetest/NativeTest.csproj') {
+            dotnet build $test -c Release --nologo
+            if ($LASTEXITCODE) { throw "Test build failed: $test" }
+          }
+      - name: Sign with an ephemeral key and validate embedded MSIX
+        working-directory: source
+        run: ./build.ps1
+      - name: Verify payload, certificate and checksums
+        run: ./control/.github/scripts/Check-Assets.ps1 -Source ./source -Version $env:RELEASE_VERSION
+      - name: Verify the tag and publish the checked assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./control/.github/scripts/Publish-Release.ps1
