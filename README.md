@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.3.4
+# 灵动岛 · Desktop Island v1.4.0
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 更好点的待查看图标
+## 设备状态水滴
 
-- 预览页中，单个或一组待查看图标相对于面板居中。
-- 图标增至 22，命中范围增至 32 × 32 逻辑像素，按压不改变点击范围。
+- 麦克风、摄像头被使用时在右侧提示，两者同时使用时水滴向右延展。
+- 预览可静音可用麦克风或切换摄像头设备。设备级操作可能需要管理员确认。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.4) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.0) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

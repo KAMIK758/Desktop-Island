@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.4.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.0) · 设备状态水滴
+
+- 麦克风、摄像头被使用时在右侧提示，两者同时使用时水滴向右延展。
+- 预览可静音可用麦克风或切换摄像头设备。设备级操作可能需要管理员确认。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.4.0) · [与 v1.3.4 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.3.4...v1.4.0)
+
 ## [v1.3.4](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.4) · 更好点的待查看图标
 
 - 预览页中，单个或一组待查看图标相对于面板居中。

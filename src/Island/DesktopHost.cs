@@ -92,6 +92,7 @@ internal partial class Notch : Window
         tick.Start();
         bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);
         bridge.Start(!test);
+        if(!test)StartPrivacy();
         codex.SetQuiet(prefs.Dnd);
         codex.Start();
         _=CheckStartup();
@@ -109,6 +110,7 @@ internal partial class Notch : Window
     void StopHost()
     {
         closing=true;
+        captureMonitor?.Dispose();water.Stop();
         hourlyDelay?.Stop();
         checkmarkClock?.Stop();
         EndTrackChange();
@@ -142,6 +144,8 @@ internal partial class Notch : Window
         if(!test&&leader==this&&shellMessage!=0&&msg==shellMessage&&wp==0x8006)WechatSignal(lp,false);
         if((!test||screenCheck)&&msg==0x2e0)Ui(SetPosition);
         if(!test&&(msg==0x7e||msg==0x1a))leader.QueueDisplays();
+        if(!test&&leader==this&&(msg==0x219&&wp==7||msg==0x218&&wp==18))
+            captureMonitor?.Reconnect(); // topology change / resume
         if(msg==0x21&&!opened){handled=true;return 3;}
         // A WS_EX_NOACTIVATE overlay may receive a native wheel message
         // before WPF has updated its mouse target, especially at the top gap.

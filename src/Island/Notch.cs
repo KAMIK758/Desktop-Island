@@ -31,6 +31,7 @@ internal partial class Notch
     Mode mode=>Logic.Choose(media?.Playing==true,agent.Running);
     static bool Animate=>SystemParameters.ClientAreaAnimation&&!SystemParameters.HighContrast;
     const double FullWidth=352;
+    const double BodyLimit=470;
     const double Shoulder=11;
     long mediaAt=Now;
     TextBlock? timeText,positionText;
@@ -59,7 +60,8 @@ internal partial class Notch
         }
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("Theme.xaml",UriKind.Relative)});
         Title="灵动岛";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
-        Width=470;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
+        // Symmetric transparent gutters leave the island on the monitor centerline.
+        Width=BodyLimit+2*96;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
         ShowInTaskbar=false;ShowActivated=false;AllowsTransparency=true;
         Background=Brushes.Transparent;Topmost=!test;FontFamily=new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");FontSize=13;Foreground=White;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
@@ -342,7 +344,7 @@ internal partial class Notch
             tail.Children.Add(Space(6));tail.Children.Add(Number(musicQuotaText,"quota"));
         }
         var summary=Split(SongPart(Part.Title,Text(media!.Title,13.5,White,true,180)),tail);
-        summary.MaxWidth=Width-2*Shoulder-32-34-CompactExtras-7;
+        summary.MaxWidth=BodyLimit-2*Shoulder-32-34-CompactExtras-7;
         // Reserve a consistent title lane so the quota and shortcuts don't
         // move between a short title and a long one.
         if(ShowMusicQuota)summary.Width=Math.Min(278,summary.MaxWidth);
@@ -379,7 +381,7 @@ internal partial class Notch
                 taskLabel.MaxWidth=170;
             }
             var summary=Split(taskLabel,Row(CompactDivider(),Number(QuotaText(true),"quota")));
-            summary.MaxWidth=Width-2*Shoulder-32-25-CompactExtras-6;
+            summary.MaxWidth=BodyLimit-2*Shoulder-32-25-CompactExtras-6;
             row=Row(ChatGptIcon(),Space(9),summary);
         }else{
             row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));

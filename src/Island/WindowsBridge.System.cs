@@ -116,17 +116,24 @@ internal sealed partial class WindowsBridge
         }
 
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-        class DeviceEnumerator { }
+        internal class DeviceEnumerator { }
 
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevices
+        internal interface IDevices
         {
-            void EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
+            void EnumAudioEndpoints(int flow, int mask, out IDeviceCollection devices);
             void GetDefaultAudioEndpoint(int flow, int role, out IDevice result);
         }
 
+        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        internal interface IDeviceCollection
+        {
+            void GetCount(out int count);
+            void Item(int index, out IDevice device);
+        }
+
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevice
+        internal interface IDevice
         {
             void Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
             void OpenPropertyStore(int mode, out IntPtr result);
@@ -134,7 +141,7 @@ internal sealed partial class WindowsBridge
         }
 
         [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IVolume
+        internal interface IVolume
         {
             void RegisterControlChangeNotify(IntPtr callback);
             void UnregisterControlChangeNotify(IntPtr callback);

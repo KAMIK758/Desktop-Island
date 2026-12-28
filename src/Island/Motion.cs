@@ -53,7 +53,8 @@ internal partial class Notch
     static readonly DependencyProperty PhaseProperty=DependencyProperty.Register(
         "Phase",typeof(double),typeof(Notch),new PropertyMetadata(1d,(d,e)=>((Notch)d).PaintOutline((double)e.NewValue)));
     void SetupMotion(){
-        Content=surface;surface.Children.Add(Glass);surface.Children.Add(edgeBridge);surface.Children.Add(frame);
+        Content=surface;surface.Children.Add(Glass);surface.Children.Add(edgeBridge);
+        surface.Children.Add(water);water.Request=TogglePrivacy;surface.Children.Add(frame);
         frame.Clip=Geometry.Empty;frame.Children.Add(outgoing);frame.Children.Add(shell);
         page.RenderTransform=pageOffset;
         var depart=new TransformGroup();
@@ -72,6 +73,8 @@ internal partial class Notch
         var value=currentOutline=SampleOutline(f);
         double h=value.Height,u=value.Round;
         double y=CapsuleGap*u;
+        double mid=(frame.ActualWidth>0?frame.ActualWidth:Width)/2;
+        water.Follow(mid+value.Width*.5-Shoulder,y,h,value.Visible);
         lift.Y=y;
         if(songLinks.Count>0)MoveSong(f);
         frame.Opacity=value.Visible;
@@ -84,7 +87,6 @@ internal partial class Notch
             rim.Opacity=.18+.82*Ease((fit-.25)/.69);
         }else {rimScale.ScaleX=rimScale.ScaleY=1;rim.Opacity=1;}
         if(h<.5||value.Visible<.003){frame.Clip=Geometry.Empty;StyleCapsule(Geometry.Empty,0,0,0);return;}
-        double mid=(frame.ActualWidth>0?frame.ActualWidth:Width)/2;
         double left=mid-value.Width/2+Shoulder,right=2*mid-left;
         double bottom=y+h,r=Math.Min(h*.5,25),t=Math.Min(h*.39,Shoulder);
         // Opposite tangents at the top make the two silhouettes meet smoothly.
@@ -110,6 +112,7 @@ internal partial class Notch
         double h=hidden?0:Math.Ceiling(height);
         var next=new Outline(w,h,capsule?1:0,hidden?0:1);
         UpdateEdge(w);
+        SyncPrivacy(motion);
         SyncLight(motion&&end!=next&&glint.Kind!=CurrentLight());
         if(next==end&&motion)return;
         var from=currentOutline;

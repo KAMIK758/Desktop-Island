@@ -104,7 +104,7 @@ internal partial class Notch
         if(hover.IsEnabled)PassingAcross(PointFromScreen(new Point(p.X,p.Y)),Now);
     }
     bool InTopZone(Point p)=>EdgeActive&&p.Y>=0&&p.Y<CapsuleGap&&Math.Abs(p.X-ActualWidth/2)<topWidth/2;
-    bool OverInteractiveArea(Point p)=>OnIsland(p)||edgeBridge.Visibility==Visibility.Visible&&InTopZone(p);
+    bool OverInteractiveArea(Point p)=>OnIsland(p)||water.Contains(p)||edgeBridge.Visibility==Visibility.Visible&&InTopZone(p);
     bool OverEdge(System.Drawing.Point screenPoint){
         if(!EdgeActive||!initialized||closing||!IsVisible||display==null||
             !display.Bounds.Contains(screenPoint))return false;
@@ -180,7 +180,7 @@ internal partial class Notch
         };
         surface.PreviewMouseWheel+=PreviewWheel;
         surface.PreviewMouseDown+=(_,e)=>{
-            if(e.ChangedButton!=MouseButton.Middle||!CanChoose||shape!=Shape.Peek||!peek)return;
+            if(e.ChangedButton!=MouseButton.Middle||!CanChoose||shape!=Shape.Peek||!peek||water.Contains(e.GetPosition(this)))return;
             e.Handled=true;
             ToggleWindowChoice();
         };

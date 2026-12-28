@@ -31,6 +31,9 @@
       </ControlTemplate>
     </Setter.Value></Setter>
   </Style>
+  <ControlTemplate x:Key="CaptureButton" TargetType="{x:Type Button}">
+    <Ellipse Fill="Transparent"/>
+  </ControlTemplate>
   <Style TargetType="{x:Type ScrollBar}">
     <Setter Property="Width" Value="6"/>
     <Setter Property="Template"><Setter.Value>
