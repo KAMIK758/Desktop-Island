@@ -233,8 +233,17 @@ internal partial class Notch
             var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label);
             return MarginOf(Split(Text(label,13),b),0,2,0,4);
         }
+        var levels=new[]{"柔和","明亮","醒目"};
+        void CycleLight(){
+            prefs.LightLevel=(prefs.LightLevel+1)%levels.Length;
+            leader.previewLightUntil=Now+6000;
+            Save();Each(n=>n.Draw());
+        }
+        var light=Row(Btn(Text("预览 6 秒",12,White),PreviewLight,Muted,"预览跑马灯",76,30),Space(6),
+            Btn(Text(levels[prefs.LightLevel],12,Mint),CycleLight,Selection,"跑马灯亮度",61,30));
         var p=Stack(
             Option("常态与悬停外形",prefs.Floating?"胶囊刘海":"瀑布刘海",()=>{prefs.Floating=!prefs.Floating;Save();Each(n=>n.Draw());},true),
+            MarginOf(Split(Text("未读跑马灯",13),light),0,2,0,4),
             Option("窗口最大化时",prefs.MaxSlim?"收为细条":"保留摘要",()=>{prefs.MaxSlim=!prefs.MaxSlim;Save();Each(n=>n.Draw());}),
             Option("天气位置",prefs.Place?.Label??"设置位置",()=>Go(View.Location)),
             Option("微信与 QQ 通知",prefs.MessagesEnabled?"已开启 · 查看状态":"未开启 · 去设置",()=>Go(View.Messages),prefs.MessagesEnabled),
@@ -244,7 +253,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.1",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.2",12,Grey),0,8,0,5));
         return p;
     }
 }

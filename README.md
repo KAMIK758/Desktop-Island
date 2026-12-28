@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.2.1
+# 灵动岛 · Desktop Island v1.2.2
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 回到正在运行的聊天窗口
+## 给未读消息选一档亮度
 
-- 点击消息优先恢复已有窗口，应用收进托盘时尝试通过通知区域唤回。
-- 修复悬停时的提醒倒计时，减小重复启动登录窗口的概率。
+- 未读光带支持柔和、明亮和醒目三档，提供独立效果预览。
+- 匹配胶囊、展开面板及瀑布两肩的不同轮廓。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.1) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.2) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

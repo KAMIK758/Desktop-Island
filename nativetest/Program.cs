@@ -16,14 +16,15 @@ using System.Threading;
 static class Integration
 {
     static string root="";
+    static bool renderSamples;
     const BindingFlags Access=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
     static void Log(string s)=>File.AppendAllText(Path.Combine(root,"check.log"),s+Environment.NewLine);
     static object Get(object instance,string name)=>instance.GetType().GetField(name,Access)!.GetValue(instance)!;
     static object? Call(object instance,string name,params object[] args)=>instance.GetType().GetMethod(name,Access)!.Invoke(instance,args);
     static void Yes(bool value,string label){if(!value)throw new Exception(label);Log("OK "+label);}
-    static void Image(Window win,Grid shell,string name)
+    static void Image(Window win,Grid shell,string name,bool refresh=true)
     {
-        Call(win,"Draw",false,false);
+        if(refresh)Call(win,"Draw",false,false);
         var content=(FrameworkElement)Get(win,"content");
         content.BeginAnimation(UIElement.OpacityProperty,null);win.UpdateLayout();
         var offset=shell.TranslatePoint(new Point(0,0),win);
@@ -77,6 +78,7 @@ static class Integration
     [STAThread] public static int Main(string[] args)
     {
         bool checkTray=args.Length==2&&args[1]=="--tray";
+        renderSamples=args.Length==2&&args[1]=="--motion";
         root=Directory.CreateDirectory(checkTray?"tray-reports":"native-reports").FullName;
         File.WriteAllText(Path.Combine(root,"check.log"),"");
         try {
@@ -189,7 +191,45 @@ static class Integration
         Call(win,"Notify","QQ · 课程小组","复习提纲已上传。",0);
         Image(win,shell,"chat");
         Call(Get(win,"logic"),"Expire",Environment.TickCount64+6000);
-        Image(win,shell,"pending");
+        var light=(FrameworkElement)Get(win,"glint");
+        void SetPref(string key,object value)=>prefs.GetType().GetProperty(key)!.SetValue(prefs,value);
+        async Task CaptureLight(string label,int delay=640){
+            Draw();win.UpdateLayout();await Task.Delay(delay);
+            Image(win,shell,label);
+            Yes(light.IsVisible&&!light.IsHitTestVisible,label+" light is visible and click-through");
+        }
+        async Task CaptureLoop(string folder,bool capsule){
+            if(!renderSamples)return;
+            if(!(bool)light.GetType().GetProperty("Moving")!.GetValue(light)!)return;
+            var period=(double)light.GetType().GetProperty("SweepSeconds")!.GetValue(light)!*(capsule?1:2);
+            int count=(int)Math.Round(period*25);
+            var dest=Directory.CreateDirectory(Path.Combine(root,folder)).FullName;
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            for(int i=0;i<count;i++){
+                int delay=(int)Math.Round(i*period*1000/count-clock.Elapsed.TotalMilliseconds);
+                if(delay>0)await Task.Delay(delay);
+                Image(win,shell,Path.Combine(folder,$"frame-{i:0000}"),false);
+            }
+            File.WriteAllText(Path.Combine(dest,"count.txt"),count.ToString());
+            Log($"Captured {folder}: {count} native frames");
+        }
+        await CaptureLight("pending",935);
+        await CaptureLoop("waterfall-loop",false);
+        SetPref("Floating",true);
+        await CaptureLight("pending-capsule",935);
+        await CaptureLight("pending-corner",820);
+        await CaptureLoop("capsule-loop",true);
+        SetPref("LightLevel",0);await CaptureLight("pending-soft",580);
+        SetPref("LightLevel",2);await CaptureLight("pending-bright",580);
+        SetPref("LightLevel",1);
+        Put("peek",true);
+        await CaptureLight("pending-peek",760);
+        Put("peek",false);
+        Put("desktop",Enum.Parse(assembly.GetType("Island.Desktop")!,"Slim"));
+        await CaptureLight("pending-bar",750);
+        SetPref("Floating",false);await CaptureLight("pending-waterfall-bar",540);
+        Put("desktop",Enum.Parse(assembly.GetType("Island.Desktop")!,"Normal"));
+        Call(win,"Open",Id("Home"));await CaptureLight("pending-open",780);
         Call(Get(win,"logic"),"Clear");
         Call(win,"Open",Id("Shelf"));
         files.Add(a);files.Add(renamed);

@@ -32,6 +32,7 @@ internal sealed class Preferences
     public bool Body {get;set;}=true;
     public bool MessagesEnabled {get;set;}
     public bool Floating {get;set;}
+    public int LightLevel {get;set;}=1;
     public bool BannerText {get;set;}
     public bool StretchEnabled {get;set;}=true;
     public bool WaterEnabled {get;set;}=true;
@@ -57,6 +58,7 @@ internal sealed class Preferences
         try {
             var p=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(ConfigPath));
             if(p!=null && p.Launch!=null){ p.Hotkey=Math.Clamp(p.Hotkey,0,3);
+                p.LightLevel=Math.Clamp(p.LightLevel,0,2);
                 p.StretchMinutes=Math.Clamp(p.StretchMinutes,5,180);
                 p.WaterMinutes=Math.Clamp(p.WaterMinutes,5,180);
                 return p; }

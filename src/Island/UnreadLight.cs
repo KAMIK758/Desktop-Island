@@ -1,0 +1,160 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace Island;
+
+// A fixed, inset path is redrawn only when its geometry changes. Each pen advances
+// along this same contour. No screenshot, layout timer or per-frame path building.
+internal sealed class UnreadLight : FrameworkElement
+{
+    readonly MatrixTransform focalPoint=new();
+    bool capsule,animate;
+    int level;
+    double shoulder;
+    public bool ClosedTrack=>capsule;
+    public bool Moving=>focalPoint.HasAnimatedProperties;
+    public Point SamplePoint=>new(focalPoint.Matrix.OffsetX,focalPoint.Matrix.OffsetY);
+    public double PathLength {get;private set;}
+    public double CoreWidth {get;private set;}
+    public double SweepSeconds {get;private set;}
+    public int Brightness=>level;
+    public UnreadLight(){
+        IsHitTestVisible=false;
+        Focusable=false;
+        Visibility=Visibility.Collapsed;
+        Unloaded+=(_,_)=>Stop();
+    }
+    protected override AutomationPeer OnCreateAutomationPeer()=>new FrameworkElementAutomationPeer(this);
+    public void Stop(){
+        focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
+    }
+    public void Configure(bool show,bool round,int intensity,bool moving,double inset,bool transition){
+        if(!show){
+            if(Visibility!=Visibility.Collapsed){
+                Stop();BeginAnimation(OpacityProperty,null);
+                Visibility=Visibility.Collapsed;
+            }
+            return;
+        }
+        intensity=Math.Clamp(intensity,0,2);
+        bool changed=Visibility!=Visibility.Visible||capsule!=round||level!=intensity||animate!=moving||shoulder!=inset;
+        capsule=round;level=intensity;animate=moving;shoulder=inset;
+        if(changed){
+            AutomationProperties.SetName(this,capsule?"胶囊跑马灯":"瀑布跑马灯");
+            Visibility=Visibility.Visible;
+            InvalidateVisual();
+        }
+        if(!animate)BeginAnimation(OpacityProperty,null);
+        else if(transition||changed){
+            // Delay the light until the clipping mask is near its final size.
+            if(transition){
+                var frames=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+                frames.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,TimeSpan.Zero));
+                frames.KeyFrames.Add(new LinearDoubleKeyFrame(0,TimeSpan.FromMilliseconds(105)));
+                frames.KeyFrames.Add(new LinearDoubleKeyFrame(1,TimeSpan.FromMilliseconds(240)));
+                BeginAnimation(OpacityProperty,frames);
+            }else BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(125)){FillBehavior=FillBehavior.Stop});
+        }
+    }
+    static PathGeometry Track(double w,double h,double shoulder,double inset,bool closed){
+        double left=shoulder+inset,right=w-left,top=inset,bottom=h-inset;
+        double radius=Math.Clamp(Math.Min(h/2,25)-inset,0,(right-left)/2);
+        double flare=closed?radius:Math.Min(h*.39,shoulder);
+        double tip=closed?left+radius:Math.Max(inset,left-flare);
+        double tangent=closed?top+radius:Math.Min(bottom-radius,top+flare);
+        // Start at the left shoulder. The waterfall has no stroke across the screen edge.
+        var path=new PathFigure{StartPoint=new Point(tip,top),IsFilled=true,IsClosed=closed};
+        void Line(double x,double y)=>path.Segments.Add(new LineSegment(new Point(x,y),true));
+        void Curve(double cx,double cy,double x,double y)=>path.Segments.Add(
+            new QuadraticBezierSegment(new Point(cx,cy),new Point(x,y),true));
+        Curve(left,top,left,tangent);
+        Line(left,bottom-radius);
+        Curve(left,bottom,left+radius,bottom);
+        Line(right-radius,bottom);
+        Curve(right,bottom,right,bottom-radius);
+        Line(right,tangent);
+        Curve(right,top,w-tip,top);
+        if(closed)Line(tip,top);
+        var g=new PathGeometry(new[]{path});
+        g.Freeze();
+        return g;
+    }
+    static double Length(PathGeometry geometry){
+        if(geometry.Figures.Count==0)return 0;
+        var figure=geometry.Figures[0];
+        double length=0;
+        Point last=figure.StartPoint;
+        void Add(Point p){length+=(p-last).Length;last=p;}
+        foreach(var part in figure.Segments){
+            if(part is LineSegment line)Add(line.Point);
+            else if(part is QuadraticBezierSegment q){
+                // WPF can discard unfilled open paths when flattening for a fill.
+                // Measure this stroke directly, only on a size or shape change.
+                Point start=last;
+                for(int i=1;i<=24;i++){
+                    double u=i/24d;
+                    Add(start+(q.Point1-start)*(2*u*(1-u))+(q.Point2-start)*(u*u));
+                }
+            }
+        }
+        if(figure.IsClosed)Add(figure.StartPoint);
+        return length;
+    }
+    protected override void OnRender(DrawingContext dc){
+        Stop();
+        double w=ActualWidth,h=ActualHeight;
+        if(Visibility!=Visibility.Visible||h<3||w<2*shoulder+12)return;
+        bool slim=h<10;
+        CoreWidth=level switch{0=>1.65,2=>2.85,_=>2.25};
+        if(slim)CoreWidth=Math.Min(h*.36,CoreWidth*.76);
+        double inset=Math.Min(h*.27,CoreWidth*.5+.65);
+        var path=Track(w,h,shoulder,inset,capsule);
+        double length=PathLength=Length(path);
+        if(length<8)return;
+        // A single moving transform drives the core and two feathered halos. A
+        // narrow transverse radius prevents a second streak on the opposite edge.
+        double strength=level switch{0=>.58,2=>1.35,_=>1};
+        double reach=slim?19:Math.Clamp(length*(capsule?.17:.27),36,level==2?92:74);
+        double across=slim?Math.Max(1.6,h*.57):Math.Min(32,h*.68);
+        double seconds=capsule?Math.Clamp(length/128,3,7.2):Math.Clamp(length/120,1.85,4.2);
+        if(slim)seconds=capsule?2.8:1.55;
+        SweepSeconds=seconds;
+        if(animate){
+            var slide=new MatrixAnimationUsingPath{
+                PathGeometry=path,DoesRotateWithTangent=true,
+                Duration=TimeSpan.FromSeconds(seconds),AutoReverse=!capsule,
+                RepeatBehavior=RepeatBehavior.Forever
+            };
+            Timeline.SetDesiredFrameRate(slide,40);
+            focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,slide);
+        }else{
+            focalPoint.Matrix=new Matrix(1,0,0,1,w*.5,h-inset);
+        }
+        Color Tint(double alpha,int r,int g,int b)=>Color.FromArgb((byte)Math.Clamp(Math.Round(alpha*strength),0,255),
+            (byte)r,(byte)g,(byte)b);
+        var outline=new Pen(new SolidColorBrush(Tint(slim?38:45,105,212,208)),slim?.9:1.1);
+        outline.Freeze();
+        dc.DrawGeometry(null,outline,path);
+        void Band(double width,double power,double radius){
+            var stops=new GradientStopCollection {
+                new(Tint(245*power,174,255,237),0),new(Tint(225*power,90,246,214),.20),
+                new(Tint(185*power,46,220,212),.42),new(Tint(112*power,48,198,227),.64),
+                new(Tint(41*power,77,174,237),.83),new(Tint(0,80,160,250),1)
+            };
+            stops.Freeze();
+            var paint=new RadialGradientBrush(stops){MappingMode=BrushMappingMode.Absolute,
+                Center=new(0,0),GradientOrigin=new(0,0),RadiusX=reach*radius,RadiusY=across,
+                Transform=focalPoint};
+            var pen=new Pen(paint,width){LineJoin=PenLineJoin.Round,StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+            dc.DrawGeometry(null,pen,path);
+        }
+        if(!slim){
+            Band(CoreWidth+6,.098,1.08);
+            Band(CoreWidth+2.6,.21,1.04);
+        }
+        Band(CoreWidth,1,1);
+    }
+}

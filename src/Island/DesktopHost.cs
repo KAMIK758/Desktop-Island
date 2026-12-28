@@ -100,6 +100,7 @@ internal partial class Notch : Window
     void StopHost()
     {
         closing=true;
+        glint.Stop();
         tick.Stop(); hover.Stop(); expiry.Stop();
         if(leader!=this){leader.members.Remove(this);leader.SyncMessagePause();return;}
         StopDesktopEvents();
@@ -155,6 +156,7 @@ internal partial class Notch : Window
     {
         if(leader!=this){leader.Mute();return;}
         logic.Quiet=prefs.Dnd=!prefs.Dnd;
+        previewLightUntil=0;
         codex.SetQuiet(prefs.Dnd);
         CancelFallback();SetupFallback();
         bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);

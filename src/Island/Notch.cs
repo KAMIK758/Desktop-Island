@@ -86,7 +86,7 @@ internal partial class Notch
     {
         if(closing)return;
         var prev=shape;
-        shape=logic.Select(desktop==Desktop.Slim&&!prefs.MaxSlim?Desktop.Normal:desktop,opened,peek);
+        shape=logic.Select(desktop==Desktop.Slim&&(!prefs.MaxSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
         bool reuse=alertsOnly&&prev==Shape.Panel&&shape==Shape.Panel&&pendingMask==PendingMask;
         pendingMask=PendingMask;
@@ -171,6 +171,7 @@ internal partial class Notch
     }
     void Tick()
     {
+        FinishLightPreview();
         if(!test&&Now>=checkScreensAt){checkScreensAt=Now+3000;SyncDisplays(false);}
         if(!test){
             CheckBreaks();

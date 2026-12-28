@@ -10,10 +10,19 @@ internal partial class Notch
     // Lay out content once per target. During the tween only the mask, offset and opacity change.
     readonly Grid frame=new(){Background=Ink};
     readonly TranslateTransform lift=new();
-    readonly Border glint=new(){Visibility=Visibility.Collapsed,IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Bottom,
-        Height=1.8,CornerRadius=new(1),Margin=new(0,0,0,1)};
-    readonly TranslateTransform sweep=new();
-    double sweepWidth;
+    readonly UnreadLight glint=new();
+    long previewLightUntil;
+    bool PreviewingLight=>leader.previewLightUntil>Now;
+    void PreviewLight(){
+        leader.previewLightUntil=Now+6000;
+        if(opened)Collapse();
+        Each(n=>n.Draw());
+    }
+    void FinishLightPreview(){
+        if(previewLightUntil==0||Now<previewLightUntil)return;
+        previewLightUntil=0;
+        Each(n=>n.Draw());
+    }
     readonly record struct Outline(double Width,double Height,double Round,double Visible);
     Outline start,end,currentOutline;
     int motionId;
@@ -22,29 +31,7 @@ internal partial class Notch
     void SetupMotion(){
         Content=frame;frame.Clip=Geometry.Empty;frame.Children.Add(shell);
         shell.RenderTransform=lift;
-        glint.RenderTransform=sweep;
-        glint.Background=new LinearGradientBrush(new GradientStopCollection {
-            new(Colors.Transparent,0),new(Color.FromArgb(84,99,208,199),.34),
-            new(Color.FromArgb(150,126,228,210),.55),new(Color.FromArgb(64,123,189,237),.77),new(Colors.Transparent,1)
-        },new Point(0,0),new Point(1,0));
         shell.Children.Add(glint);
-    }
-    void PendingLight(double width,bool show){
-        bool run=show&&Animate;
-        double span=show?Math.Max(24,width-2*Shoulder-18):0;
-        if(sweepWidth==span&&run==sweep.HasAnimatedProperties)return;
-        sweepWidth=span;
-        sweep.BeginAnimation(TranslateTransform.XProperty,null);
-        glint.Visibility=show?Visibility.Visible:Visibility.Collapsed;
-        if(!show)return;
-        glint.Width=Math.Min(76,span*.58);sweep.X=0;
-        if(run){
-            double edge=(span-glint.Width)*.5;
-            var slide=new DoubleAnimation(-edge,edge,TimeSpan.FromSeconds(2.9)){
-                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever};
-            Timeline.SetDesiredFrameRate(slide,24);
-            sweep.BeginAnimation(TranslateTransform.XProperty,slide);
-        }
     }
     void PaintOutline(double f)
     {
@@ -80,7 +67,8 @@ internal partial class Notch
         double w=hidden?92:Math.Ceiling(width)+2*Shoulder;
         double h=hidden?0:Math.Ceiling(height);
         var next=new Outline(w,h,capsule?1:0,hidden?0:1);
-        PendingLight(w,!hidden&&!logic.Quiet&&logic.Pending.Count>0);
+        bool showLight=!hidden&&(PreviewingLight||!logic.Quiet&&logic.Pending.Count>0);
+        glint.Configure(showLight,capsule,prefs.LightLevel,Animate,Shoulder,motion&&end!=next);
         if(next==end&&motion)return;
         var from=currentOutline;
         bool run=motion&&Animate&&from.Width>0&&from!=next;

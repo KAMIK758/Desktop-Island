@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.2) · 给未读消息选一档亮度
+
+- 未读光带支持柔和、明亮和醒目三档，提供独立效果预览。
+- 匹配胶囊、展开面板及瀑布两肩的不同轮廓。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.2) · [与 v1.2.1 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.1...v1.2.2)
+
 ## [v1.2.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.1) · 回到正在运行的聊天窗口
 
 - 点击消息优先恢复已有窗口，应用收进托盘时尝试通过通知区域唤回。
