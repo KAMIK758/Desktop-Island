@@ -55,46 +55,57 @@ internal partial class Notch : Window
     void StartHost()
     {
         handle=new WindowInteropHelper(this).Handle;
-        SetStyle(handle,-20,GetStyle(handle,-20)|0x80);
+        SetStyle(handle,-20,GetStyle(handle,-20)|0x08000080);
         HwndSource.FromHwnd(handle)?.AddHook(WndProc);
-        if(test)SetWindowPos(handle,-2,-9000,-9000,0,0,0x11);else SetPosition();
+        if(test&&!screenCheck)SetWindowPos(handle,-2,-9000,-9000,0,0,0x11);
+        else { display??=Forms.Screen.PrimaryScreen; SetPosition();Ui(SetPosition); }
         initialized=true;
+        if(leader!=this){Draw(false);return;}
+        if(test&&screenCheck)SyncDisplays(true);
         if(test&&!hostCheck)return;
         moveHook=(_,evt,_,_,_,_,_)=>{
-            moving=evt==10;
-            PollDesktop();
+            Each(n=>{n.moving=evt==10;n.PollDesktop();});
         };
         if(!test)hook=SetWinEventHook(10,11,0,moveHook,0,0,2);
         ConfigureHotkey();
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add("打开灵动岛",null,(_,_)=>Open(View.Home));
+        menu.Items.Add("打开灵动岛",null,(_,_)=>AtMouse().Open(View.Home));
+        weatherItem=new Forms.ToolStripMenuItem("固定天气",null,(_,_)=>AtMouse().Pin(!prefs.PinWeather,true)){Checked=prefs.PinWeather};
+        menu.Items.Add(weatherItem);
         quietItem=new Forms.ToolStripMenuItem("勿扰模式",null,(_,_)=>Mute()) {Checked=prefs.Dnd};
         menu.Items.Add(quietItem);
-        menu.Items.Add("设置",null,(_,_)=>Open(View.Settings));
+        menu.Items.Add("微信与 QQ 通知",null,(_,_)=>AtMouse().Open(View.Messages));
+        menu.Items.Add("设置",null,(_,_)=>AtMouse().Open(View.Settings));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出灵动岛",null,(_,_)=>Close());
         tray=new Forms.NotifyIcon {Text=prefs.Dnd?"灵动岛 · 勿扰已开启":"灵动岛",Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??System.Drawing.SystemIcons.Application,ContextMenuStrip=menu,Visible=!test};
-        tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left)Open(View.Home);};
-        bridge.MusicChanged+=Music;
-        bridge.Message+=(title,body)=>{messageIcon=bridge.LastMessageIcon;Notify(title,prefs.Body?body:"",0);};
+        tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left)AtMouse().Open(View.Home);};
+        bridge.MusicChanged+=m=>Each(n=>n.Music(m));
+        bridge.Message+=ReceiveMessage;
         bridge.SystemNotice+=s=>Notify(s,"",1);
-        codex.Changed+=s=>Ui(()=>Agent(s));
+        codex.Changed+=s=>Ui(()=>Each(n=>n.Agent(s)));
         codex.Completed+=s=>Ui(()=>Notify("Codex 任务完成",s,2));
         codex.Replied+=s=>Ui(()=>Notify("Codex 已回复",s,2));
-        if(!test)PollDesktop();
+        if(!test){SyncDisplays(true);Each(n=>n.PollDesktop());SetupFallback();}
         Draw(false);
         tick.Start();
         bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);
         bridge.Start(!test);
+        codex.SetQuiet(prefs.Dnd);
         codex.Start();
         _=CheckStartup();
         if(prefs.Place!=null)_=RefreshWeather();
+        if(!test&&!prefs.MessagesEnabled&&!prefs.MessageTipSeen&&!prefs.Dnd)_=OfferMessages();
     }
     void Ui(Action work){if(!closing)Dispatcher.BeginInvoke(()=>{if(!closing)work();});}
     void StopHost()
     {
         closing=true;
         tick.Stop(); hover.Stop(); expiry.Stop();
+        if(leader!=this){leader.members.Remove(this);return;}
+        foreach(var child in members.ToArray())if(child!=this)child.Close();
+        StopFallback();
+        displayTimer?.Stop();
         if(hotOk)UnregisterHotKey(handle,721);
         if(hook!=0)UnhookWinEvent(hook);
         if(tray!=null){tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();}
@@ -102,6 +113,7 @@ internal partial class Notch : Window
     }
     void ConfigureHotkey()
     {
+        if(leader!=this){leader.ConfigureHotkey();return;}
         if(test)return;
         if(hotOk)UnregisterHotKey(handle,721);
         hotOk=prefs.Hotkey<3 && RegisterHotKey(handle,721,0x4003,"DIM"[prefs.Hotkey]);
@@ -109,7 +121,9 @@ internal partial class Notch : Window
     nint WndProc(nint hwnd,int msg,nint wp,nint lp,ref bool handled)
     {
         if(msg==0x312 && wp==721){Mute();handled=true;}
-        if(!test&&(msg==0x7e || msg==0x2e0 || msg==0x1a))Ui(SetPosition);
+        if(!test&&leader==this&&shellMessage!=0&&msg==shellMessage&&wp==0x8006)WechatSignal(lp,false);
+        if((!test||screenCheck)&&msg==0x2e0)Ui(SetPosition);
+        if(!test&&(msg==0x7e||msg==0x1a))leader.QueueDisplays();
         if(msg==0x21&&!opened){handled=true;return 3;}
         if(msg==0x84){
             var point=PointFromScreen(new Point(unchecked((short)(long)lp),unchecked((short)((long)lp>>16))));
@@ -121,34 +135,8 @@ internal partial class Notch : Window
         var xy=TranslatePoint(p,shell);
         return shell.Visibility==Visibility.Visible && shell.Clip?.FillContains(xy)==true;
     }
-    void SetPosition()
-    {
-        var m=Forms.Screen.PrimaryScreen;
-        if(m==null)return;
-        var s=VisualTreeHelper.GetDpi(this);
-        var x=m.Bounds.Left+(m.Bounds.Width-(int)Math.Round(Width*s.DpiScaleX))/2;
-        SetWindowPos(handle,-1,x,m.Bounds.Top,0,0,0x11);
-    }
-    Desktop Detect()
-    {
-        if(moving&&(GetAsyncKeyState(1)&0x8000)!=0)return Desktop.Moving;
-        moving=false;
-        var win=GetForegroundWindow();
-        if(win==handle||win==0)return desktop;
-        var screen=Forms.Screen.PrimaryScreen;
-        if(screen==null||Forms.Screen.FromHandle(win).DeviceName!=screen.DeviceName||IsIconic(win))return Desktop.Normal;
-        var name=new StringBuilder(100);
-        GetClassName(win,name,100);
-        if(name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "#32768")return Desktop.Normal;
-        if(DwmGetWindowAttribute(win,9,out var r,16)!=0&&!GetWindowRect(win,out r))return Desktop.Normal;
-        var b=screen.Bounds;
-        var wa=screen.WorkingArea;
-        bool covers=r.Left<=b.Left+1 && r.Top<=b.Top+1 && r.Right>=b.Right-1 && r.Bottom>=b.Bottom-1;
-        SHQueryUserNotificationState(out var state);
-        if(covers&&(!IsZoomed(win)||state is 2 or 3 or 4||wa.Height<b.Height-2))return Desktop.Full;
-        if(IsZoomed(win)||(r.Top<=wa.Top+2 && r.Left<b.Left+b.Width/2+34 && r.Right>b.Left+b.Width/2-34 && r.Bottom>=wa.Top+wa.Height/3))return Desktop.Slim;
-        return Desktop.Normal;
-    }
+    void SetPosition()=>AlignWindow();
+    Desktop Detect()=>InspectDesktop();
     void PollDesktop()
     {
         if(!initialized||closing||modal||dragging)return;
@@ -166,17 +154,21 @@ internal partial class Notch : Window
     static bool MouseDownAnywhere()=>(GetAsyncKeyState(1)&0x8000)!=0||(GetAsyncKeyState(2)&0x8000)!=0;
     void Mute()
     {
+        if(leader!=this){leader.Mute();return;}
         logic.Quiet=prefs.Dnd=!prefs.Dnd;
+        codex.SetQuiet(prefs.Dnd);
+        CancelFallback();SetupFallback();
         bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);
         logic.Clear();
         if(quietItem!=null)quietItem.Checked=prefs.Dnd;
         if(tray!=null)tray.Text=prefs.Dnd?"灵动岛 · 勿扰已开启":"灵动岛";
-        Save();Draw();
+        Save();Each(n=>n.Draw());
     }
-    void Save(){if(!test&&!prefs.Save()&&tray!=null)tray.Text="灵动岛 · 本次设置未能写入磁盘";}
+    void Save(){if(!test&&!prefs.Save()&&leader.tray!=null)leader.tray.Text="灵动岛 · 本次设置未能写入磁盘";}
     string startup="检查中";
     async Task CheckStartup(bool change=false)
     {
+        if(leader!=this){await leader.CheckStartup(change);return;}
         if(test)return;
         try {
             var item=await StartupTask.GetAsync("IslandStartup");
@@ -188,7 +180,7 @@ internal partial class Notch : Window
             }
             startup=state switch {StartupTaskState.Disabled=>"已关闭",StartupTaskState.Enabled=>"已开启",_=>"系统设置"};
         }catch{startup="需安装版";}
-        if(opened&&view==View.Settings)Draw();
+        Each(n=>{if(n.opened&&n.view==View.Settings)n.Draw();});
     }
     bool Launch(string path)
     {

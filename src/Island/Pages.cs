@@ -14,11 +14,11 @@ internal partial class Notch
         var label=main switch {Mode.Music=>"音乐",Mode.Weather=>"天气",_=>"Codex"};
         var title=view switch {
             View.Shelf=>"文件暂存",View.Clipboard=>"剪贴板历史",View.Tools=>"实用工具",
-            View.Settings=>"设置",View.Location=>"当地天气",_=>main switch {Mode.Music=>media?.Playing==true?"正在播放":media==null?"音乐控制":"已暂停",Mode.Weather=>"当地天气",_=>"Codex"}
+            View.Messages=>"微信与 QQ",View.Settings=>"设置",View.Location=>"当地天气",_=>main switch {Mode.Music=>media?.Playing==true?"正在播放":media==null?"音乐控制":"已暂停",Mode.Weather=>"当地天气",_=>"Codex"}
         };
         Brush accent=selected==View.Home?main switch {Mode.Music=>Orange,Mode.Weather=>Gold,_=>Mint}:Mint;
         var header=Row();
-        if(view is View.Location or View.Player)
+        if(view is View.Location or View.Player or View.Messages)
             header.Children.Add(Symbol("\uE72B","返回",()=>Go(view==View.Player?View.Tools:View.Settings),Grey,14,null,26));
         else {
             header.Children.Add(Icon(view switch {View.Settings=>"\uE713",View.Shelf=>"\uE8B7",View.Clipboard=>"\uE77F",View.Tools=>"\uE90F",_=>main==Mode.Weather?"\uE9CA":main==Mode.Music?"\uEC4F":"\uE756"},16,accent));
@@ -28,9 +28,13 @@ internal partial class Notch
         var controls=Row(Symbol("\uE708",logic.Quiet?"关闭勿扰":"开启勿扰",Mute,logic.Quiet?Mint:Grey,15,logic.Quiet?Selection:null,28),
             Space(4),Symbol("\uE713","设置",()=>Go(View.Settings),selected==View.Settings?Mint:Grey,15,selected==View.Settings?Selection:null,28),
             Space(4),Symbol("\uE70E","收起",Collapse,Grey,15,null,28));
+        if(view is View.Home or View.Player){
+            var pin=Btn(Row(Icon(prefs.PinWeather?"\uE72C":"\uE9CA",13,prefs.PinWeather?Mint:Gold),Space(5),Text(prefs.PinWeather?"恢复自动":"固定天气",12,prefs.PinWeather?Mint:Gold)),()=>Pin(!prefs.PinWeather,true),prefs.PinWeather?Selection:Muted,prefs.PinWeather?"按音乐、Codex、天气自动切换":"在所有显示器固定天气",86,28);
+            header.Children.Add(Space(10));header.Children.Add(pin);
+        }
         p.Children.Add(Split(header,controls));p.Children.Add(Space(0,9));
         FrameworkElement body=view switch{
-            View.Shelf=>ShelfPage(),View.Clipboard=>ClipboardPage(),View.Tools=>ToolsPage(),View.Settings=>SettingsPage(),View.Location=>LocationPage(),View.Player=>Player(),
+            View.Shelf=>ShelfPage(),View.Clipboard=>ClipboardPage(),View.Tools=>ToolsPage(),View.Settings=>SettingsPage(),View.Location=>LocationPage(),View.Player=>Player(),View.Messages=>MessagesPage(),
             _=>main switch {Mode.Music=>Player(),Mode.Codex=>Tasks(),_=>WeatherPage()}
         };
         p.Children.Add(body);p.Children.Add(Divider());
@@ -204,7 +208,7 @@ internal partial class Notch
         }
         if(prefs.Launch.Count>0)p.Children.Add(Scroll(apps,128));
         p.Children.Add(MarginOf(Split(Btn(Row(Icon("\uEC4F",14,Orange),Space(7),Text(media==null?"音乐控制":"打开播放器",13)),()=>Go(View.Player),Muted,null,171,36),
-            Btn(Row(Icon("\uE9CA",15,Gold),Space(7),Text("天气位置")),()=>Go(View.Location),Muted,null,171,36)),0,10));
+            Btn(Row(Icon("\uE9CA",15,Gold),Space(7),Text(prefs.PinWeather?"查看天气":"固定天气")),()=>Pin(true,true),Muted,null,171,36)),0,10));
         return p;
     }
     void AddApp()
@@ -224,27 +228,17 @@ internal partial class Notch
             var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label);
             return MarginOf(Split(Text(label,13),b),0,2,0,4);
         }
-        var status=bridge.NotificationStatus;
-        bool allowed=status=="已授权"&&prefs.MessagesEnabled;
         var p=Stack(
-            Option("勿扰模式",prefs.Dnd?"已开启":"已关闭",Mute,prefs.Dnd),
-            Option("勿扰快捷键",!hotOk&&prefs.Hotkey!=3&&!test?"冲突 · 点击更换":Keys[prefs.Hotkey],()=>{prefs.Hotkey=(prefs.Hotkey+1)%4;ConfigureHotkey();Save();Draw();}),
-            Option("微信与 QQ 系统通知",allowed?"已开启":status.StartsWith("已拒绝")?"前往设置":"开启通知",async()=>{
-                if(test)return;
-                if(status.StartsWith("已拒绝")){Launch("ms-settings:privacy-notifications");return;}
-                modal=true;
-                try{
-                    prefs.MessagesEnabled=!allowed && (status=="已授权"||await bridge.EnableNotificationsAsync()=="已授权");
-                    bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);
-                    logic.Message=null;Save();
-                }finally{modal=false;Draw();}
-            },allowed),
-            Option("显示消息正文",prefs.Body?"完整模式":"仅标题",()=>{prefs.Body=!prefs.Body;logic.Message=null;Save();Draw();},prefs.Body),
+            Option("常驻内容",prefs.PinWeather?"已固定天气":"自动切换",()=>Pin(!prefs.PinWeather,true),prefs.PinWeather),
+            Option("窗口最大化时",prefs.MaxSlim?"收为细条":"保留摘要",()=>{prefs.MaxSlim=!prefs.MaxSlim;Save();Each(n=>n.Draw());}),
             Option("天气位置",prefs.Place?.Label??"设置位置",()=>Go(View.Location)),
-            Option("登录时自动启动",startup,async()=>await CheckStartup(true),startup=="已开启")
+            Option("微信与 QQ 通知",prefs.MessagesEnabled?"已开启 · 查看状态":"未开启 · 去设置",()=>Go(View.Messages),prefs.MessagesEnabled),
+            Option("勿扰模式",prefs.Dnd?"已开启":"已关闭",Mute,prefs.Dnd),
+            Option("勿扰快捷键",!leader.hotOk&&prefs.Hotkey!=3&&!test?"冲突 · 点击更换":Keys[prefs.Hotkey],()=>{prefs.Hotkey=(prefs.Hotkey+1)%4;ConfigureHotkey();Save();Draw();}),
+            Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
-        if(status.Contains("不可用"))p.Children.Add(Text(status,12,Orange));
-        p.Children.Add(MarginOf(Text("完整模式在全屏时也会显示正文。勿扰只影响灵动岛。",12,Grey),0,8,0,5));
+        double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.1",12,Grey),0,8,0,5));
         return p;
     }
 }

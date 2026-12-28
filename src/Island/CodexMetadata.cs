@@ -60,7 +60,8 @@ internal static class CodexMetadata
               h.error_json IS NULL AND a.item_type='agentMessage' AND
                 json_extract(a.item_json,'$.phase')='final_answer',
               CASE WHEN h.status='inProgress' THEN (
-                SELECT coalesce(json_array_length(last.item_json,'$.questions'),0)>0
+                SELECT CASE WHEN last.item_type='agentMessage'
+                    THEN coalesce(json_array_length(last.item_json,'$.questions'),0)>0 ELSE 0 END
                 FROM hist.thread_items last
                 WHERE last.thread_id=r.id AND last.turn_id=h.turn_id
                   AND last.item_type IN ('agentMessage','userMessage')

@@ -11,15 +11,17 @@ internal partial class Notch
     Place[]? matches;
     Reading? Current=>prefs.Cached?.Fresh(prefs.Place,DateTimeOffset.Now)==true?prefs.Cached:null;
     void WeatherChanged(){
-        if(!closing&&((mode==Mode.Weather&&(!opened||view==View.Home))||(opened&&view==View.Location)))Draw();
+        Each(n=>{if((n.mode==Mode.Weather&&(!n.opened||n.view==View.Home))||(n.opened&&n.view==View.Location))n.Draw();});
     }
     void SetPlace(Place p){
-        weatherRequest++;searchId++;weatherBusy=false;offline=false;
+        leader.weatherRequest++;searchId++;leader.weatherBusy=false;leader.offline=false;
         prefs.AskLocation=false;prefs.Place=p;prefs.Cached=null;
         cityNotice="";cityQuery="";matches=null;
-        Save();WeatherChanged();_=RefreshWeather();
+        if(view==View.Location&&opened){Pin(true,true);}else Save();
+        WeatherChanged();_=leader.RefreshWeather();
     }
     async Task RefreshWeather(){
+        if(leader!=this){await leader.RefreshWeather();return;}
         if(test||closing||weatherBusy||prefs.Place is not {} p)return;
         int req=++weatherRequest;
         weatherBusy=true;WeatherChanged();
@@ -66,7 +68,7 @@ internal partial class Notch
             return empty;
         }
         var w=Current;
-        var subtitle=weatherBusy?"正在刷新…":w==null?"暂时无法获取天气":$"{(offline?"离线缓存":"更新于")}  {w.Time.LocalDateTime:HH:mm}";
+        var subtitle=leader.weatherBusy?"正在刷新…":w==null?"暂时无法获取天气":$"{(leader.offline?"离线缓存":"更新于")}  {w.Time.LocalDateTime:HH:mm}";
         var p=Stack(Split(Row(WeatherArt(w,54),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),Text(WeatherLabel,13,Grey))),Text(w?.Temp??"—",33,Gold,true)),
             MarginOf(Split(Text(subtitle,12,Grey),Row(Symbol("\uE72C","刷新天气",async()=>await RefreshWeather(),Grey,14),Space(5),Btn(Text("更换地点",12),()=>Go(View.Location),Muted))),0,8),
             Credit());
@@ -82,7 +84,7 @@ internal partial class Notch
         q.TextChanged+=(_,_)=>cityQuery=q.Text;
         q.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;Search();}};
         var p=Stack(Split(Stack(Text(prefs.Place?.Label??"尚未选择",15,White,true,190),Space(0,3),Text(Current is {} w?w.Name+"  "+w.Temp:WeatherLabel,12,Gold)),Btn(Text(locating?"定位中…":prefs.AskLocation?"使用当前位置":"重新定位",13,Mint),Locate,Selection)),Space(0,10),
-            Text("输入城市名，或授权一次定位。仅发送约 0.1° 精度的坐标。",12,Grey),Space(0,7),
+            Text("选定地点后固定天气。定位坐标仅保留一位小数。",12,Grey),Space(0,7),
             Row(q,Space(9),Btn(Text("搜索",13,Ink,true),Search,Mint,null,73,32)),Space(0,8));
         if(cityNotice!="")p.Children.Add(MarginOf(Text(cityNotice,12,Orange),0,0,0,6));
         var cities=new WrapPanel{Width=336};

@@ -24,6 +24,7 @@ internal sealed class CodexSource : IDisposable
     private string? owner;
     private CodexState? last;
     private int started;
+    private long suppressThrough;
     private static readonly CodexState Absent = new(false, "额度暂不可用", "", "", [], false);
     private static readonly CodexState Unknown = new(true, "额度暂不可用", "未能确认本机 Codex 状态或当前账户", "状态待确认", [], false);
 
@@ -34,6 +35,14 @@ internal sealed class CodexSource : IDisposable
     {
         if (Interlocked.Exchange(ref started, 1) != 0) return;
         _ = Task.Run(RunAsync);
+    }
+
+    // A completion waits briefly for possible continuations. If quiet mode ends
+    // during this delay, compare its real finish time, not the delivery time.
+    public void SetQuiet(bool quiet)
+    {
+        if (quiet) Interlocked.Exchange(ref suppressThrough, long.MaxValue);
+        else Interlocked.CompareExchange(ref suppressThrough, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), long.MaxValue);
     }
 
     private async Task RunAsync()
@@ -78,6 +87,8 @@ internal sealed class CodexSource : IDisposable
         var mySession = self.SessionId;
         foreach (var name in new[] { "ChatGPT", "Codex" })
         {
+            DateTime bestStart = DateTime.MaxValue;
+            bool bestVisible = false;
             foreach (var p in Process.GetProcessesByName(name))
             {
                 try
@@ -91,16 +102,21 @@ internal sealed class CodexSource : IDisposable
                     bool visible = p.MainWindowHandle != IntPtr.Zero;
                     if (!appPackage && (!visible || name == "Codex" &&
                         !path.EndsWith(@"\app\Codex.exe", StringComparison.OrdinalIgnoreCase))) continue;
-                    if (desktop == null || visible)
+                    // With all windows hidden in the tray, the oldest desktop process
+                    // is the host. Renderer processes can start mid-task and be recycled.
+                    var start = p.StartTime;
+                    if (desktop == null || (visible != bestVisible ? visible : start < bestStart))
                     {
                         desktop?.Dispose();
                         desktop = p;
+                        bestStart = start;
+                        bestVisible = visible;
                     }
                 }
                 catch (Exception) { /* A renderer may have exited. */ }
                 finally { if (!ReferenceEquals(p, desktop)) p.Dispose(); }
             }
-            if (desktop != null) return desktop.StartTime;
+            if (desktop != null) return bestStart;
         }
         return null;
     }
@@ -133,8 +149,11 @@ internal sealed class CodexSource : IDisposable
             if (!stop.IsCancellationRequested)
             {
                 foreach (var e in result.Events)
+                {
+                    if (e.Ended <= Interlocked.Read(ref suppressThrough)) continue;
                     if (e.GoalFinished) Completed?.Invoke(e.Name);
                     else Replied?.Invoke(e.Name);
+                }
             }
             return new(true, quota, detail, result.Status, result.Titles, true);
         }
@@ -156,11 +175,12 @@ internal sealed record CodexTaskRow(
 
 internal sealed class CodexTracker
 {
-    internal sealed record Notice(string Name, bool GoalFinished);
+    internal sealed record Notice(string Name, bool GoalFinished, long Ended);
     internal sealed record Result(string Status, string[] Titles, List<Notice> Events);
     private sealed record Seen(string Turn, string Goal, long SettlingSince = 0);
     private Dictionary<string, Seen> active = new();
-    public void Clear() => active.Clear();
+    private readonly Dictionary<(string Thread, string Turn), long> delivered = new();
+    public void Clear() { active.Clear(); delivered.Clear(); }
 
     public Result Observe(IReadOnlyList<CodexTaskRow> rows, DateTimeOffset desktopStarted, DateTimeOffset now)
     {
@@ -171,10 +191,20 @@ internal sealed class CodexTracker
         var queued = new List<string>();
         var unknown = new List<string>();
         long nowMs = now.ToUnixTimeMilliseconds();
+        foreach (var item in delivered.Where(pair => pair.Value < nowMs).ToArray())
+            delivered.Remove(item.Key);
         foreach (var r in rows)
         {
             // Old inProgress rows can outlive a crashed desktop app.
             if (r.UpdatedMs < desktopStarted.ToUnixTimeMilliseconds() - 3000) continue;
+            if (delivered.ContainsKey((r.Thread, r.Turn)) ||
+                r.State is "failed" or "interrupted" or "cancelled" or "canceled")
+            {
+                // A later queued request may already exist even though the most
+                // recent recorded turn is terminal. Do not resurrect its prompt.
+                if (r.Queued) queued.Add(r.Name);
+                continue;
+            }
             var goalDone = r.GoalState is "complete" or "completed";
             var currentGoal = r.GoalId != "" && (!goalDone || r.GoalUpdatedMs >= r.Started * 1000);
             bool stale = nowMs - r.UpdatedMs > 15 * 60_000 || nowMs < r.UpdatedMs - 30_000;
@@ -207,9 +237,9 @@ internal sealed class CodexTracker
                 continue;
             }
             if (r.State != "completed" || !r.Answered || r.Ended <= 0 || r.Ended < r.Started ||
-                stale || !observed || Math.Abs(now.ToUnixTimeSeconds() - r.Ended) > 45)
+                stale || !observed || r.Ended > now.ToUnixTimeSeconds() + 2 || now.ToUnixTimeSeconds() - r.Ended > 45)
             {
-                if (r.State is not ("completed" or "failed" or "interrupted" or "cancelled" or "canceled") && !stale)
+                if (r.State != "completed" && !stale)
                     unknown.Add(r.Name);
                 continue;
             }
@@ -223,7 +253,8 @@ internal sealed class CodexTracker
                 next[r.Thread] = seen with { SettlingSince = seen.SettlingSince == 0 ? nowMs : seen.SettlingSince };
                 continue;
             }
-            notices.Add(new(r.Name, finished));
+            delivered[(r.Thread, r.Turn)] = nowMs + 60_000;
+            notices.Add(new(r.Name, finished, r.Ended));
         }
         active = next;
         var titles = running.Concat(waiting).Concat(queued).Concat(unknown).ToArray();

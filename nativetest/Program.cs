@@ -129,7 +129,9 @@ static class Integration
         object New(string type,params object?[] values)=>Activator.CreateInstance(assembly.GetType("Island."+type)!,values)!;
         prefs.GetType().GetProperty("Place")!.SetValue(prefs,place);
         prefs.GetType().GetProperty("Cached")!.SetValue(prefs,New("Reading",place,DateTimeOffset.Now,2,18,true));
-        Go("Home");Image(win,shell,"forecast");Call(win,"Collapse");Image(win,shell,"weather");
+        Go("Home");Image(win,shell,"forecast");
+        Call(win,"Pin",true,true);Image(win,shell,"pinned");
+        Call(win,"Pin",false,true);Call(win,"Collapse");Image(win,shell,"weather");
         var sample=New("CodexState",true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",new[]{"整理装配图纸与明细表","导出本周复习资料"},true);
         Put("agent",sample);Image(win,shell,"coding");Call(win,"Open",Id("Home"));Image(win,shell,"tasks");
         Put("media",New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null));
@@ -143,6 +145,7 @@ static class Integration
         Put("clipboard",new[]{"设计图纸已导出","今天 15:30 和小组成员一起核对装配尺寸"});Put("clipStatus","");
         Image(win,shell,"clipboard");
         Go("Tools");Image(win,shell,"tools");Go("Settings");Put("startup","已关闭");Image(win,shell,"settings");
+        Go("Messages");Image(win,shell,"messages");
         Yes(Directory.GetFiles(root,"*.png").Length>=10,"Live rendered pages");
     }
 }

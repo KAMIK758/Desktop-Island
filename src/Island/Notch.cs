@@ -10,12 +10,12 @@ internal partial class Notch
 {
     readonly bool test,hostCheck;
     readonly Preferences prefs;
-    readonly WeatherService weather=new();
-    readonly WindowsBridge bridge=new();
-    readonly CodexSource codex=new();
-    readonly Logic logic=new();
-    readonly Countdown timer=new();
-    readonly Shelf shelf=new();
+    readonly WeatherService weather;
+    readonly WindowsBridge bridge;
+    readonly CodexSource codex;
+    readonly Logic logic;
+    readonly Countdown timer;
+    readonly Shelf shelf;
     readonly Grid shell=new(){Background=Ink,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,ClipToBounds=true};
     readonly StackPanel content=Stack();
     readonly Border notices=new();
@@ -28,7 +28,7 @@ internal partial class Notch
     MediaInfo? media;
     ImageSource? messageIcon;
     CodexState agent=new(false,"额度暂不可用","","正在连接",[],false);
-    Mode mode=>Logic.Choose(media?.Playing==true,agent.Running);
+    Mode mode=>prefs.PinWeather?Mode.Weather:Logic.Choose(media?.Playing==true,agent.Running);
     static bool Animate=>SystemParameters.ClientAreaAnimation&&!SystemParameters.HighContrast;
     const double FullWidth=352;
     const double Shoulder=11;
@@ -39,9 +39,20 @@ internal partial class Notch
     int clipboardRequest;
     string[] clipboard=[];
     string clipStatus="";
-    public Notch(bool testing,bool checkHost=false)
+    public Notch(bool testing,bool checkHost=false) : this(testing,checkHost,null,null) {}
+    Notch(bool testing,bool checkHost,Notch? parent,System.Windows.Forms.Screen? target)
     {
-        test=testing;hostCheck=checkHost;prefs=test?new():Preferences.Load();logic.Quiet=prefs.Dnd;
+        test=testing;hostCheck=checkHost;leader=parent??this;display=target;
+        if(parent!=null){
+            prefs=parent.prefs;bridge=parent.bridge;weather=parent.weather;codex=parent.codex;
+            logic=parent.logic;timer=parent.timer;shelf=parent.shelf;
+            agent=parent.agent;media=parent.media;mediaAt=parent.mediaAt;messageIcon=parent.messageIcon;
+            screenCheck=parent.screenCheck;
+        }else{
+            weather=new();bridge=new();codex=new();logic=new();timer=new();shelf=new();
+            prefs=test?new():Preferences.Load();logic.Quiet=prefs.Dnd;
+            members.Add(this);
+        }
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("Theme.xaml",UriKind.Relative)});
         Title="灵动岛";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         Width=470;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
@@ -56,7 +67,12 @@ internal partial class Notch
         shell.MouseLeave+=(_,_)=>{hover.Stop();if(!opened&&peek&&!test)leave.Start();};
         leave.Tick+=(_,_)=>{leave.Stop();if(!shell.IsMouseOver&&!opened){peek=false;Draw();}};
         hover.Tick+=(_,_)=>{hover.Stop();if(!opened && shell.IsMouseOver){peek=true;Draw();}};
-        shell.MouseLeftButtonDown+=(_,e)=>{if(!opened){Open(View.Home);e.Handled=true;}};
+        shell.PreviewMouseLeftButtonDown+=(_,_)=>{
+            // A file hover opens a drop target without taking focus. A later click
+            // must still opt into keyboard focus before opening Win+V or a text box.
+            if(!test&&opened&&!modal&&!dragging&&GetForegroundWindow()!=handle)FocusIsland();
+        };
+        shell.MouseLeftButtonDown+=(_,e)=>{if(!opened){Open(logic.TaskDone?.Title==TipTitle?View.Messages:View.Home);e.Handled=true;}};
         shell.MouseRightButtonDown+=(_,e)=>{if(!opened){Open(View.Settings);e.Handled=true;}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){Collapse();e.Handled=true;}};
         Deactivated+=(_,_)=>{if(!test&&!dragging&&!modal&&opened)Collapse();};
@@ -64,7 +80,7 @@ internal partial class Notch
         shell.PreviewDragEnter+=FileOver;shell.PreviewDragOver+=FileOver;shell.PreviewDrop+=FileDrop;
         shell.DragLeave+=(_,_)=>{if(dragOpen&&!dragging)Ui(()=>{if(dragOpen&&!OnIsland(Mouse.GetPosition(this)))Collapse();});};
         tick.Tick+=(_,_)=>Tick();
-        expiry.Tick+=(_,_)=>{expiry.Stop();if(logic.Expire(Now))Draw(false,true);Schedule();};
+        expiry.Tick+=(_,_)=>{expiry.Stop();if(logic.Expire(Now))Each(n=>n.Draw(true,true));Schedule();};
         SourceInitialized+=(_,_)=>StartHost();
         Closed+=(_,_)=>{leave.Stop();StopHost();};
     }
@@ -108,7 +124,7 @@ internal partial class Notch
     {
         if(closing)return;
         var prev=shape;
-        shape=logic.Select(desktop,opened,peek);
+        shape=logic.Select(desktop==Desktop.Slim&&!prefs.MaxSlim?Desktop.Normal:desktop,opened,peek);
         shell.Visibility=shape==Shape.Hidden?Visibility.Collapsed:Visibility.Visible;
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
         bool reuse=alertsOnly && prev==Shape.Panel && shape==Shape.Panel;
@@ -130,14 +146,17 @@ internal partial class Notch
     void Open(View which)
     {
         if(closing)return;
+        Each(n=>{if(n!=this&&n.opened&&!n.modal&&!n.dragging)n.CollapseCore(false);});
         opened=true;peek=false;hover.Stop();leave.Stop();
-        if(!test){
-            if(GetForegroundWindow()!=handle)previous=GetForegroundWindow();
-            SetWindowPos(handle,-1,0,0,0,0,0x13);
-            SetForegroundWindow(handle);Activate();Focus();
-            outsideDown=MouseDownAnywhere();
-        }
+        if(!test)FocusIsland();
         Go(which);
+    }
+    void FocusIsland(){
+        if(GetForegroundWindow()!=handle)previous=GetForegroundWindow();
+        SetStyle(handle,-20,GetStyle(handle,-20)&~(nint)0x08000000);
+        SetWindowPos(handle,-1,0,0,0,0,0x13);
+        SetForegroundWindow(handle);Activate();Focus();
+        outsideDown=MouseDownAnywhere();
     }
     void ResetClipboard(){clipboardRequest++;clipboard=[];clipStatus="";}
     void Go(View which)
@@ -146,12 +165,14 @@ internal partial class Notch
         if(view==View.Clipboard){clipStatus="正在读取 Windows 剪贴板…";_=ReadClipboard();}
         Draw();
     }
-    void Collapse()
+    void Collapse()=>CollapseCore(true);
+    void CollapseCore(bool restore)
     {
         opened=false;dragOpen=false;peek=false;hover.Stop();leave.Stop();
         ResetClipboard();
         if(!test){
-            if(GetForegroundWindow()==handle&&previous!=0&&!IsIconic(previous)&&!MouseDownAnywhere())SetForegroundWindow(previous);
+            SetStyle(handle,-20,GetStyle(handle,-20)|0x08000000);
+            if(restore&&GetForegroundWindow()==handle&&previous!=0&&!IsIconic(previous)&&!MouseDownAnywhere())SetForegroundWindow(previous);
             previous=0;desktop=Detect();
         }
         Draw();
@@ -165,17 +186,22 @@ internal partial class Notch
     void Agent(CodexState s)
     {
         agent=s;
-        if(mode!=Mode.Music && (!opened||view==View.Home))Draw();
+        if(!prefs.PinWeather&&mode!=Mode.Music&&(!opened||view==View.Home))Draw();
     }
     void Tick()
     {
-        if(!test)PollDesktop();else _=Detect();
+        if(!test&&Now>=checkScreensAt){checkScreensAt=Now+3000;SyncDisplays(false);}
+        if(!test&&CanFallback&&Now>=nextHookCheck)ScanWeChat();
         if(timer.Elapsed(DateTimeOffset.Now)){
-            if(opened&&view==View.Tools)Draw();
+            Each(n=>{if(n.opened&&n.view==View.Tools)n.Draw();});
             Notify("倒计时结束","",2);
         }
-        if(timeText!=null)timeText.Text=timer.Display(DateTimeOffset.Now);
-        UpdateProgress();
+        Each(n=>{
+            if(!test)n.PollDesktop();else _=n.Detect();
+            if(n.timeText!=null)n.timeText.Text=timer.Display(DateTimeOffset.Now);
+            if(n.opened&&n.view==View.Messages)n.RefreshMessageStatus();
+            n.UpdateProgress();
+        });
         if(prefs.Place!=null&&DateTimeOffset.Now>=nextRefresh&&!weatherBusy)_=RefreshWeather();
         if(prefs.Cached!=null&&Current==null){prefs.Cached=null;Save();WeatherChanged();}
     }
@@ -189,10 +215,10 @@ internal partial class Notch
     static string Format(TimeSpan t)=>$"{(int)t.TotalMinutes}:{t.Seconds:00}";
     void Notify(string title,string body,int channel)
     {
+        if(leader!=this){leader.Notify(title,body,channel);return;}
         if(logic.Quiet||closing||(!test&&channel==0&&!prefs.MessagesEnabled))return;
         logic.Notify(title,body,channel,Now);
-        if(!test && !opened)SetWindowPos(handle,-1,0,0,0,0,0x13);
-        Draw(true,true);Schedule();
+        ShowNotices();
     }
     void Schedule()
     {
@@ -203,7 +229,7 @@ internal partial class Notch
     }
     string TaskLabel=>agent.Titles.Length>0?agent.Titles[0]:(!agent.Connected?"任务状态暂不可用":agent.Status=="暂无任务"?"暂无 Codex 任务":agent.Status);
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
-    string WeatherLabel=>Current==null?(prefs.Place==null?"设置天气":weatherBusy?"正在更新":"天气暂不可用"):Current.Name;
+    string WeatherLabel=>Current==null?(prefs.Place==null?"设置天气":leader.weatherBusy?"正在更新":"天气暂不可用"):Current.Name;
     FrameworkElement Compact()
     {
         StackPanel row;
@@ -249,7 +275,7 @@ internal partial class Notch
         }
         if(logic.TaskDone is {} t){
             LineBreak();
-            bool reply=t.Title.EndsWith("已回复");
+            bool reply=t.Title.EndsWith("已回复")||t.Title==TipTitle;
             p.Children.Add(Row(Icon(reply?"\uE8F2":"\uE73E",16,Mint),Space(9),Text(t.Title+(t.Count>1?$" ×{t.Count}":""),13,Mint,true),Space(10),Text(t.Body,13,White,false,p.Width-153)));
         }
         if(logic.Status is {} s){

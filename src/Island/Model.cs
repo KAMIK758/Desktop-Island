@@ -5,7 +5,7 @@ using Windows.Devices.Geolocation;
 
 namespace Island;
 
-internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player }
+internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player, Messages }
 internal enum Mode { Weather, Codex, Music }
 internal enum Desktop { Normal, Slim, Full, Moving }
 internal enum Shape { Hidden, Bar, Compact, Peek, Panel, Alerts }
@@ -31,6 +31,10 @@ internal sealed class Preferences
     public bool Dnd {get;set;}
     public bool Body {get;set;}=true;
     public bool MessagesEnabled {get;set;}
+    public bool PinWeather {get;set;}
+    public bool MaxSlim {get;set;}=true;
+    public bool WeChatFallback {get;set;}=true;
+    public bool MessageTipSeen {get;set;}
     public bool AskLocation {get;set;}=true;
     public int Hotkey {get;set;}
     public List<string> Launch {get;set;}=new();
@@ -154,7 +158,7 @@ internal sealed class Logic
         Expire(now);
         if(channel==0)Message=new(title,body,now+4000,(Message?.Count??0)+1);
         else if(channel==1)Status=new(title,body,now+2000);
-        else TaskDone=new(title,body,now+4000,(TaskDone?.Count??0)+1);
+        else TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
     }
     public bool Expire(long now){
         bool dirty=false;

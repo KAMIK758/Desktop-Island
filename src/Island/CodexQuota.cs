@@ -24,7 +24,7 @@ internal sealed class CodexQuota
         }
     }
     private sealed record Sample(DateTimeOffset Time, Window[] Windows);
-    private sealed record Cached(long Length, DateTime Stamp, Sample? Value);
+    private sealed record Cached(long Length, DateTime Stamp, DateTime Created, Sample? Value);
     private readonly Dictionary<string, Cached> cache = new();
 
     public void Clear() => cache.Clear();
@@ -44,7 +44,14 @@ internal sealed class CodexQuota
                     entry.Length != info.Length || entry.Stamp != info.LastWriteTimeUtc)
                 {
                     if (cache.Count > 12) cache.Clear();
-                    entry = new(info.Length, info.LastWriteTimeUtc, FindLastUsage(info.FullName));
+                    var newest = FindLastUsage(info.FullName);
+                    // A tool result (for example a screenshot) can push a valid sample
+                    // outside the bounded tail. Only carry it forward for the same
+                    // append-only session file, owner and existing freshness window.
+                    if (newest == null && entry != null && info.CreationTimeUtc == entry.Created &&
+                        info.LastWriteTimeUtc >= entry.Stamp && info.Length > entry.Length)
+                        newest = entry.Value;
+                    entry = new(info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, newest);
                     cache[info.FullName] = entry;
                 }
                 if (entry.Value is { } s && s.Time >= since && s.Time <= now.AddSeconds(15) &&
@@ -74,6 +81,19 @@ internal sealed class CodexQuota
              parent = parent.Parent)
             if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
         return file;
+    }
+
+    private static Window? ParseWindow(JsonElement limits, string key)
+    {
+        if (!limits.TryGetProperty(key, out var w) || w.ValueKind != JsonValueKind.Object ||
+            !w.TryGetProperty("used_percent", out var percent) || percent.ValueKind != JsonValueKind.Number ||
+            !percent.TryGetDouble(out var used) || used is < 0 or > 100 ||
+            !w.TryGetProperty("window_minutes", out var minutes) || minutes.ValueKind != JsonValueKind.Number ||
+            !minutes.TryGetInt32(out var duration) || duration <= 0 ||
+            !w.TryGetProperty("resets_at", out var resetAt) || resetAt.ValueKind != JsonValueKind.Number ||
+            !resetAt.TryGetInt64(out var reset) || reset <= 0 || reset > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            return null;
+        return new(duration, 100 - used, DateTimeOffset.FromUnixTimeSeconds(reset));
     }
 
     // Only decode token_count event rows. Skip intervening lines as opaque bytes,
@@ -117,14 +137,7 @@ internal sealed class CodexQuota
                             {
                                 var windows = new List<Window>(2);
                                 foreach (var key in new[] { "primary", "secondary" })
-                                {
-                                    if (!limits.TryGetProperty(key, out var w) || w.ValueKind != JsonValueKind.Object ||
-                                        !w.GetProperty("used_percent").TryGetDouble(out var used) ||
-                                        used is < 0 or > 100 ||
-                                        !w.GetProperty("window_minutes").TryGetInt32(out var duration) || duration <= 0 ||
-                                        !w.GetProperty("resets_at").TryGetInt64(out var reset)) continue;
-                                    windows.Add(new(duration, 100 - used, DateTimeOffset.FromUnixTimeSeconds(reset)));
-                                }
+                                    if (ParseWindow(limits, key) is { } window) windows.Add(window);
                                 if (windows.Count > 0) return new(time, windows.ToArray());
                             }
                         }

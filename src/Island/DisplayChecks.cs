@@ -1,0 +1,101 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Text.Json;
+using Forms=System.Windows.Forms;
+namespace Island;
+internal partial class Notch
+{
+    internal void PrepareDisplayCheck(){screenCheck=true;Opacity=0;}
+    async Task CheckDisplays(CodexState sample,MediaInfo music,Action<string> log)
+    {
+        void Check(bool yes,string s){if(!yes)throw new InvalidOperationException(s);log("OK "+s);}
+        static IEnumerable<DependencyObject> Items(DependencyObject obj){
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(obj);i++){
+                var child=VisualTreeHelper.GetChild(obj,i);yield return child;foreach(var next in Items(child))yield return next;
+            }
+        }
+        void Click(Notch n,string text){
+            n.Draw(false);n.UpdateLayout();
+            var button=Items(n.shell).OfType<Button>().First(b=>Items(b).OfType<TextBlock>().Any(t=>t.Text==text));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        Check(members.Count==Forms.Screen.AllScreens.Length,"All windows created on initial launch");
+        SyncDisplays(true);
+        await Task.Delay(850);
+        Check(members.Count==Forms.Screen.AllScreens.Length,"Window per connected monitor");
+        var peers=members.ToArray();
+        foreach(var n in peers){
+            var monitor=n.display!;
+            n.Draw(false);n.UpdateLayout();
+            GetWindowRect(n.handle,out var r);
+            var dpi=GetDpiForWindow(n.handle);var visual=VisualTreeHelper.GetDpi(n).PixelsPerInchX;
+            var b=monitor.Bounds;
+            var center=n.shell.PointToScreen(new Point(n.shell.ActualWidth/2,0));
+            log($"{monitor.DeviceName} bounds={b} dpi={dpi} visual={visual} window={r.Left},{r.Top},{r.Right},{r.Bottom} center={center.X},{center.Y}");
+            Check(Math.Abs(center.X-b.Left-b.Width/2.0)<=1&&Math.Abs(center.Y-b.Top)<=1,"Top center within 1 physical pixel");
+            Check(Forms.Screen.FromHandle(n.handle).DeviceName==monitor.DeviceName,"Monitor assignment");
+            Check(dpi>0&&Math.Abs(dpi-visual)<.2&&Math.Abs((r.Right-r.Left)-n.Width*dpi/96d)<2,"Per-monitor WPF DPI and width");
+            log($"opacity={n.Opacity} active={n.IsActive} foreground={GetForegroundWindow()==n.handle} style={GetStyle(n.handle,-20):X}");
+            Check(n.Opacity==0&&GetForegroundWindow()!=n.handle&&(GetStyle(n.handle,-20)&0x08000000)!=0,"Invisible without foreground focus");
+            Check(n.timer==timer&&n.prefs==prefs&&n.codex==codex&&n.shelf==shelf&&n.bridge==bridge,"Shared service references");
+            n.Open(View.Home);n.Draw(false);n.UpdateLayout();
+            Check(n.content.ActualHeight<=n.shell.ActualHeight+2,"Unclipped panel");
+            n.Collapse();
+        }
+        SyncDisplays(true);
+        Check(peers.SequenceEqual(members),"No duplicate windows after refresh");
+        var other=peers.Last();
+        Each(n=>n.Agent(sample));
+        other.Open(View.Home);Click(other,"固定天气");
+        Check(peers.All(n=>n.mode==Mode.Weather&&n.prefs.PinWeather),"Weather pinned on all displays");
+        other.Collapse();
+        Each(n=>{n.Music(music);n.Agent(sample);n.Draw(false);});
+        Check(peers.All(n=>n.mode==Mode.Weather&&n.shape==Shape.Compact),"Music and Codex cannot displace pin");
+        var restore=JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(prefs))!;
+        Check(restore.PinWeather,"Pin persisted across preference roundtrip");
+        if(other!=this){
+            other.desktop=Desktop.Full;other.Draw(false);
+            Check(other.shape==Shape.Hidden&&shape==Shape.Compact,"Independent monitor hiding");
+        }
+        Notify("微信 · 测试","合并",0);Notify("已接通电源","",1);
+        Check(peers.All(n=>n.shape==Shape.Alerts&&n.logic.Message?.Count==1&&n.logic.Status!=null),"Single merged event on each screen");
+        logic.Clear();Each(n=>n.Draw(false));
+        Check(peers.All(n=>n.mode==Mode.Weather),"Restore pinned weather after alert");
+        other.desktop=Desktop.Slim;other.Draw(false);Check(other.shape==Shape.Bar,"Slim in maximized mode");
+        prefs.MaxSlim=false;other.Draw(false);Check(other.shape==Shape.Compact,"Show summary when maximized");
+        other.desktop=Desktop.Normal;other.Open(View.Home);Click(other,"恢复自动");
+        Check(peers.All(n=>n.mode==Mode.Music),"Return to automatic mode");
+        other.Go(View.Messages);other.Draw(false);other.UpdateLayout();
+        Check(other.content.ActualHeight<=other.shell.ActualHeight+2,"Notification settings page");
+        other.Collapse();
+        prefs.MessagesEnabled=true;
+        SetupFallback();
+        log($"Windows hook registration shell={shellListening} WeChatProcessHooks={bannerHooks.Count}");
+        Check(shellListening||bannerHooks.Count>0,"At least one supported Windows signal");
+        StopFallback();
+        Check(!shellListening&&bannerHooks.Count==0,"Clean unregister");
+
+        Check(BannerCandidate("Qt51514QWindowIcon",8,320,100,12,10,880),"Positive banner geometry");
+        Check(!BannerCandidate("Qt51514QWindowIcon",0x100,1188,760,10,10,50)&&!BannerCandidate("Qt51514QWindowIcon",8,174,198,5,12,500),"Reject conversation and tray panels");
+        var pending=QueueFallback(true);
+        ReceiveMessage("微信 · 测试","内容");
+        await pending;
+        Check(logic.Message?.Count==1&&logic.Message.Body=="内容","Real toast takes priority over pending hint");
+        lastNative=-10000;logic.Clear();await QueueFallback(false);
+        Check(logic.Message?.Count==1&&logic.Message.Title.Contains("有新提醒"),"Hint only without toast");
+        ReceiveMessage("微信 · 测试","后到的内容");
+        Check(logic.Message?.Count==1&&logic.Message.Body=="后到的内容","Late toast replaces hint");
+        prefs.Body=false;logic.Clear();ReceiveMessage("微信 · 测试","不显示");
+        Check(logic.Message?.Body=="","Body preview off");
+        other.Mute();ReceiveMessage("微信 · 测试","静音");await QueueFallback(true);
+        Check(!logic.Alerts&&members.All(n=>n.prefs.Dnd),"DND shared across screens");
+        other.Mute();prefs.MessagesEnabled=false;ReceiveMessage("微信 · 测试","禁用");
+        Check(!logic.Alerts,"Messages disabled");
+        if(other!=this){
+            other.Close();Check(members.Count==peers.Length-1,"Remove auxiliary window");
+            SyncDisplays(true);await Task.Delay(400);
+            Check(members.Count==peers.Length&&members.Last()!=other,"Recreate auxiliary window");
+        }
+    }
+}

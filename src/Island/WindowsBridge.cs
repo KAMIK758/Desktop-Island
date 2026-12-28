@@ -17,6 +17,7 @@ internal sealed partial class WindowsBridge : IDisposable
     public event Action<string, string>? Message;
     // Available to the UI dispatcher only within the current Message callback.
     public ImageSource? LastMessageIcon { get; private set; }
+    public string? LastMessageSource { get; private set; }
 
     readonly CancellationTokenSource _stop = new();
     readonly SemaphoreSlim _notificationWake = new(0, 1);
@@ -24,8 +25,12 @@ internal sealed partial class WindowsBridge : IDisposable
     volatile bool _closed;
     volatile bool _quiet;
     long _resumeTicks;
+    long _lastGrant;
     volatile string _notificationStatus = "未授权";
+    volatile string _notificationDetail = "正在检查系统通知权限";
+    bool _receivedWeChat;
     public string NotificationStatus => _notificationStatus;
+    public string NotificationDetail => _quiet ? "勿扰中，系统通知监听已暂停" : _notificationDetail;
 
     public void Start(bool allowNotificationRead = true)
     {
@@ -33,7 +38,8 @@ internal sealed partial class WindowsBridge : IDisposable
         _ui = Dispatcher.CurrentDispatcher;
         _ = Task.Run(() => MusicLoop(_stop.Token));
         _ = Task.Run(() => SystemLoop(_stop.Token));
-        if (allowNotificationRead) _ = Task.Run(() => NotificationLoop(_stop.Token));
+        var started = DateTimeOffset.UtcNow;
+        if (allowNotificationRead) _ = Task.Run(() => NotificationLoop(started, _stop.Token));
     }
 
     public void Dispose()
@@ -97,23 +103,45 @@ internal sealed partial class WindowsBridge : IDisposable
         catch { return ("读取失败，请在灵动岛获得焦点后重试。", []); }
     }
 
-    static string Describe(Access value) => value switch
+    internal static string Describe(Access value) => value switch
     {
         Access.Allowed => "已授权",
         Access.Denied => "已拒绝，请在 Windows 设置中允许通知访问",
         _ => "未授权"
     };
 
+    void AccessChanged(Access value)
+    {
+        _notificationStatus = Describe(value);
+        _notificationDetail = value switch
+        {
+            Access.Allowed => "正在连接 Windows 通知中心",
+            Access.Denied => "Windows 已拒绝通知访问",
+            _ => "开启访问后才能读取系统通知"
+        };
+    }
+
+    void NotificationFailure(Exception error)
+    {
+        if (error is UnauthorizedAccessException || error.HResult == unchecked((int)0x80070005))
+        {
+            AccessChanged(Access.Denied);
+            return;
+        }
+        _notificationStatus = "通知监听暂不可用";
+        _notificationDetail = $"读取失败 0x{error.HResult:X8} · 自动重试";
+    }
+
     public async Task<string> EnableNotificationsAsync()
     {
         try
         {
             var result = await Listener.Current.RequestAccessAsync().AsTask(_stop.Token);
-            _notificationStatus = Describe(result);
-            Signal(_notificationWake);
+            if (result == Access.Allowed) Interlocked.Exchange(ref _lastGrant, DateTimeOffset.UtcNow.UtcTicks);
+            AccessChanged(result);
         }
-        catch (UnauthorizedAccessException) { _notificationStatus = Describe(Access.Denied); }
-        catch { _notificationStatus = "通知授权不可用，请使用安装版"; }
+        catch (Exception ex) { NotificationFailure(ex); }
+        Signal(_notificationWake);
         return _notificationStatus;
     }
 
@@ -129,122 +157,252 @@ internal sealed partial class WindowsBridge : IDisposable
         catch { }
     }
 
-    async Task NotificationLoop(CancellationToken token)
+    // Only IDs and creation timestamps are retained. The same Windows notification
+    // can be observed via an event, a poll and an application rebind.
+    internal sealed class NotificationLedger(DateTimeOffset opened)
     {
-        var recent = new HashSet<(uint Id, DateTimeOffset Created)>();
+        readonly Dictionary<(uint, long), byte> _seen = new();
+        readonly Queue<(uint, long)> _order = new();
+        bool _baseline;
+        public void FinishScan() => _baseline = true;
+
+        public bool Candidate(uint id, DateTimeOffset created, DateTimeOffset now)
+        {
+            var key = (id, created.UtcTicks);
+            if (_seen.TryGetValue(key, out var state) && state == byte.MaxValue) return false;
+            // A few Win32 senders omit the timestamp. Baseline these on the first
+            // successful snapshot, then accept new IDs even without an origin.
+            bool missing = created.Year <= 1970;
+            if (opened > now) opened = now;
+            // After the baseline, allow senders that truncate CreationTime to seconds.
+            var lower = _baseline ? opened.AddSeconds(-1) : opened;
+            bool valid = missing ? _baseline :
+                created >= lower && created >= now.AddSeconds(-20) && created <= now.AddSeconds(2);
+            if (!valid) Mark(id, created);
+            return valid;
+        }
+
+        public void Mark(uint id, DateTimeOffset created, bool metadataUnavailable = false)
+        {
+            var key = (id, created.UtcTicks);
+            if (!_seen.TryGetValue(key, out var attempts))
+            {
+                if (_order.Count >= 2048) _seen.Remove(_order.Dequeue());
+                _order.Enqueue(key);
+            }
+            // An in-flight toast can briefly have no readable AppInfo. Give it
+            // another two polls, then stop reopening that notification.
+            _seen[key] = metadataUnavailable && attempts < 2 ? (byte)(attempts + 1) : byte.MaxValue;
+        }
+    }
+
+    async Task NotificationLoop(DateTimeOffset started, CancellationToken token)
+    {
+        var ledger = new NotificationLedger(started);
+        long resume = 0;
+        bool waitForPermission = false;
+        long previousGrant = 0;
         while (!token.IsCancellationRequested)
         {
-            int retry = 8000;
             Listener? listener = null;
             bool subscribed = false;
             try
             {
                 listener = Listener.Current;
                 var access = listener.GetAccessStatus();
-                _notificationStatus = Describe(access);
+                AccessChanged(access);
                 if (access == Access.Allowed)
                 {
-                    // Never replay the action center's backlog when launched or reauthorized.
-                    var since = DateTimeOffset.UtcNow;
+                    if (waitForPermission)
+                    {
+                        long grant = Interlocked.Read(ref _lastGrant);
+                        ledger = new NotificationLedger(grant > previousGrant ?
+                            new DateTimeOffset(grant, TimeSpan.Zero) : DateTimeOffset.UtcNow);
+                        waitForPermission = false;
+                    }
                     try { listener.NotificationChanged += NewNotification; subscribed = true; } catch { }
                     while (!token.IsCancellationRequested)
                     {
-                        await _notificationWake.WaitAsync(subscribed ? 4000 : 1200, token);
                         access = listener.GetAccessStatus();
-                        if (access != Access.Allowed)
+                        if (access != Access.Allowed) { AccessChanged(access); break; }
+                        if (_quiet)
                         {
-                            _notificationStatus = Describe(access);
-                            break;
+                            await _notificationWake.WaitAsync(3000, token);
+                            continue;
                         }
-                        if (_quiet) continue;
-                        var all = await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask(token);
-                        if (_quiet) continue;
+
+                        if (resume != Interlocked.Read(ref _resumeTicks))
+                        {
+                            resume = Interlocked.Read(ref _resumeTicks);
+                            ledger = new NotificationLedger(new DateTimeOffset(resume, TimeSpan.Zero));
+                        }
+
+                        // Snapshot immediately. Desktop shells often reject the change
+                        // subscription with ERROR_NOT_FOUND. Polling remains available.
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        limit.CancelAfter(4000);
+                        var all = await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask(limit.Token);
+                        if (_quiet || resume != Interlocked.Read(ref _resumeTicks)) continue;
                         var now = DateTimeOffset.UtcNow;
-                        var cutoff = now.AddSeconds(-6);
-                        if (since > now) since = now; // A user corrected the system clock.
-                        if (cutoff < since) cutoff = since;
-                        recent.RemoveWhere(x => x.Created < cutoff);
-                        var fresh = new List<(UserNotification Entry, DateTimeOffset Time)>();
+                        var fresh = new List<(UserNotification Entry, uint Id, DateTimeOffset Time)>();
                         foreach (var entry in all)
                         {
                             try
                             {
                                 var time = entry.CreationTime;
-                                if (time < cutoff || time > now || time.UtcTicks <= Interlocked.Read(ref _resumeTicks)
-                                    || !recent.Add((entry.Id, time))) continue;
-                                fresh.Add((entry, time));
+                                var id = entry.Id;
+                                if (ledger.Candidate(id, time, now)) fresh.Add((entry, id, time));
                             }
-                            catch { } // May already have been removed.
+                            catch { } // Removed between enumeration and access.
                         }
-                        // The island merges bursts and keeps the newest preview.
-                        foreach (var (entry, time) in fresh.OrderBy(x => x.Time))
+                        ledger.FinishScan();
+                        // The merged preview should be the newest member of the batch.
+                        var logos = new Dictionary<string, ImageSource?>();
+                        foreach (var (entry, id, time) in fresh.OrderBy(x => x.Time))
                         {
-                            if (_quiet || token.IsCancellationRequested) break;
-                            try
+                            if (_quiet || token.IsCancellationRequested || resume != Interlocked.Read(ref _resumeTicks)) break;
+                            var source = SourceOf(entry, out var available);
+                            ledger.Mark(id, time, !available);
+                            if (source == null) continue;
+                            if (listener.GetAccessStatus() != Access.Allowed) break;
+                            if (source == "微信") _receivedWeChat = true;
+                            // No text is touched before a recognized app is selected.
+                            var (title, body) = ReadMessage(source, entry);
+                            if (!logos.TryGetValue(source, out var icon))
                             {
-                                var info = entry.AppInfo;
-                                string? id = null, label = null;
-                                try { id = info.AppUserModelId; } catch { }
-                                try { label = info.DisplayInfo.DisplayName; } catch { }
-                                var source = MessageSource(id, label);
-                                if (source == null || listener.GetAccessStatus() != Access.Allowed) continue;
-                                // Only inspect the text of current QQ / WeChat messages.
-                                var visual = entry.Notification.Visual;
-                                var binding = visual.GetBinding(KnownNotificationBindings.ToastGeneric)
-                                    ?? visual.Bindings.FirstOrDefault();
-                                if (binding == null) continue;
-                                var (title, body) = FormatMessage(source, binding.GetTextElements().Select(x => x.Text));
-                                ImageSource? icon = null;
                                 try
                                 {
-                                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-                                    limit.CancelAfter(500);
-                                    var logo = info.DisplayInfo.GetLogo(new Windows.Foundation.Size(48,48));
-                                    icon = await ReadCover(logo, limit.Token, 48);
+                                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                                    deadline.CancelAfter(200);
+                                    var logo = entry.AppInfo.DisplayInfo.GetLogo(new Windows.Foundation.Size(48,48));
+                                    icon = await ReadCover(logo, deadline.Token, 48);
                                 }
-                                catch { } // Some classic Win32 programs expose no icon.
-                                Post(() =>
-                                {
-                                    if (_quiet || time.UtcTicks <= Interlocked.Read(ref _resumeTicks)) return;
-                                    LastMessageIcon = icon;
-                                    try { Message?.Invoke(title, body); }
-                                    finally { LastMessageIcon = null; }
-                                });
+                                catch { } // Traditional desktop programs can have no packaged logo.
+                                logos[source] = icon;
                             }
-                            catch { } // An app may remove its own toast at any time.
+                            var generation = resume;
+                            Post(() =>
+                            {
+                                if (_quiet || generation != Interlocked.Read(ref _resumeTicks) ||
+                                    _notificationStatus != "已授权") return;
+                                LastMessageSource = source;
+                                LastMessageIcon = icon;
+                                try { Message?.Invoke(title, body); }
+                                finally { LastMessageIcon = null; LastMessageSource = null; }
+                            });
                         }
+                        var method = subscribed ? "系统事件" : "快速轮询";
+                        _notificationDetail = method + (_receivedWeChat ? " · 已收到微信系统通知" : " · 尚未收到微信系统通知");
+                        await _notificationWake.WaitAsync(subscribed ? 1600 : 650, token);
                     }
                 }
+                // Permission was not granted. Do not replay the backlog after a later grant.
+                waitForPermission = true;
+                previousGrant = Interlocked.Read(ref _lastGrant);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-            catch
+            catch (Exception ex)
             {
-                _notificationStatus = "通知监听暂不可用";
-                retry = 15000;
+                NotificationFailure(ex);
+                if (_notificationStatus.StartsWith("已拒绝"))
+                {
+                    waitForPermission = true;
+                    previousGrant = Interlocked.Read(ref _lastGrant);
+                }
             }
             finally
             {
                 if (subscribed && listener != null)
                     try { listener.NotificationChanged -= NewNotification; } catch { }
             }
-            try { await _notificationWake.WaitAsync(retry, token); }
+            try { await _notificationWake.WaitAsync(2500, token); }
             catch (OperationCanceledException) { break; }
         }
     }
 
-    internal static string? MessageSource(string? appId, string? displayName)
+    static string? SourceOf(UserNotification entry, out bool available)
     {
-        var name = displayName?.Trim().ToLowerInvariant();
-        var id = Path.GetFileName(appId ?? "").Trim().ToLowerInvariant();
-        if (id.Contains("qqmusic") || id.Contains("qqbrowser") || id.Contains("qqmail")) return null;
-        if (name is "微信" or "wechat" or "weixin" or "微信电脑版" or "微信（电脑版）" ||
-            id is "weixin" or "wechat" or "weixin.exe" or "wechat.exe" or "tencent.wechat" or "tencent.weixin" ||
-            id.StartsWith("tencent.wechat_", StringComparison.Ordinal) ||
-            id.StartsWith("tencent.weixin_", StringComparison.Ordinal)) return "微信";
-        if (name is "qq" or "qqnt" or "腾讯qq" or "qq (nt)" or "qq电脑版" ||
-            id is "qq" or "qq.exe" or "qqnt" or "qqnt.exe" or "com.tencent.qq" or "tencent.qq" or "tencent.qqnt" ||
-            id.StartsWith("tencent.qq_", StringComparison.Ordinal)) return "QQ";
-        return null;
+        string? appId = null, name = null, family = null, id = null;
+        try
+        {
+            var info = entry.AppInfo;
+            try { appId = info.AppUserModelId; } catch { }
+            try { name = info.DisplayInfo.DisplayName; } catch { }
+            try { family = info.PackageFamilyName; } catch { }
+            try { id = info.Id; } catch { }
+        }
+        catch { }
+        available = !string.IsNullOrWhiteSpace(appId) || !string.IsNullOrWhiteSpace(name)
+            || !string.IsNullOrWhiteSpace(family) || !string.IsNullOrWhiteSpace(id);
+        return MessageSource(appId, name, family, id);
+    }
+
+    static (string Title, string Body) ReadMessage(string source, UserNotification entry)
+    {
+        try
+        {
+            var visual = entry.Notification.Visual;
+            NotificationBinding? binding = null;
+            try { binding = visual.GetBinding(KnownNotificationBindings.ToastGeneric); } catch { }
+            binding ??= visual.Bindings.FirstOrDefault();
+            if (binding != null) return FormatMessage(source, binding.GetTextElements().Select(item => item.Text));
+        }
+        catch { } // Source was confirmed. Missing or nonstandard text still merits a generic alert.
+        return (source, "收到新消息");
+    }
+
+    // Match exact application identifiers or constrained publisher/product pairs.
+    // A toast title is never an identity: QQ Music and browser toasts stay excluded.
+    internal static string? MessageSource(string? appId, string? displayName,
+        string? packageFamily = null, string? packageApp = null)
+    {
+        static string Normalize(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "";
+            string s = Path.GetFileName(value.Trim().Trim('"')).ToLowerInvariant();
+            return s.Replace(" ", "").Replace("（", "(").Replace("）", ")");
+        }
+        static string? Identify(string value)
+        {
+            // Packaged AUMIDs use <package-name>_<publisher>!<manifest-id>.
+            int bang = value.IndexOf('!');
+            var app = bang < 0 ? value : value[..bang];
+            int sep = app.LastIndexOf('_');
+            if (sep > 0 && (bang >= 0 || app.Length - sep == 14)) app = app[..sep];
+            if (app.EndsWith(".exe", StringComparison.Ordinal)) app = app[..^4];
+            string[] publishers = ["com.tencent.", "tencent.", "tencenttechnologyshenzhenco.ltd.", "tencenttechnologyshenzhenco.ltd"];
+            if (app is "com.tencent.mm" or "com.tencent.xin") return "微信";
+            foreach (var publisher in publishers)
+                if (app.StartsWith(publisher, StringComparison.Ordinal))
+                {
+                    app = app[publisher.Length..];
+                    break;
+                }
+            return app switch
+            {
+                "weixin" or "wechat" or "wechatpc" or "weixinpc" or "wechatwin" or "weixinwin"
+                    or "wechatdesktop" or "weixindesktop" or "wechatforwindows" or "weixinforwindows"
+                    or "tencentwechat" or "tencentweixin" or "微信" or "微信电脑版" or "微信(电脑版)"
+                    or "微信windows版" or "微信forwindows" or "微信(wechat)" or "微信(weixin)" => "微信",
+                "qq" or "qqnt" or "qqpc" or "qqdesktop" or "qqforwindows" or "qq(nt)" or "tencentqq"
+                    or "腾讯qq" or "qq电脑版" or "qq(电脑版)" or "qqwindows版" => "QQ",
+                _ => null
+            };
+        }
+        var app = Normalize(appId);
+        var family = Normalize(packageFamily);
+        var manifest = Normalize(packageApp);
+        var name = Normalize(displayName);
+        foreach (var value in new[] { app, family, manifest, name })
+        {
+            var candidate = value.Replace("_", "").Replace("-", "").Replace(".", "");
+            if (candidate.Contains("qqmusic") || candidate.Contains("qqbrowser") || candidate.Contains("qqmail")
+                || candidate.Contains("qq音乐") || candidate.Contains("qq浏览器") || candidate.Contains("qq邮箱")
+                || candidate.Contains("weixinshare") || candidate.Contains("wechatshare") || candidate.Contains("wechatappex")
+                || candidate.Contains("wechatwork") || candidate.Contains("wxwork") || candidate.Contains("wecom")
+                || candidate.Contains("企业微信")) return null;
+        }
+        return Identify(app) ?? Identify(family) ?? Identify(manifest) ?? Identify(name);
     }
 
     internal static (string Title, string Body) FormatMessage(string app, IEnumerable<string> fields)

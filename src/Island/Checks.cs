@@ -13,7 +13,7 @@ internal static class Checks
     public static int Run(Application app,string[] args)
     {
         string mode=args.FirstOrDefault()??"ui";
-        if(mode is not ("ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host"))return 2;
+        if(mode is not ("ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
         var dir=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"reports",mode)).FullName;
         string log=Path.Combine(dir,"run.txt");
         File.WriteAllText(log,"");
@@ -22,6 +22,7 @@ internal static class Checks
         app.DispatcherUnhandledException+=(_,e)=>{e.Handled=true;Fail(e.Exception);};
         try{
             var window=new Notch(true,mode=="host");
+            if(mode is "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
             window.Loaded+=async(_,_)=>{
                 try {await window.Check(mode,dir,Log);Log("PASS");app.Shutdown(0);}
                 catch(Exception e){Fail(e);}
@@ -49,6 +50,7 @@ internal partial class Notch
         var sample=new CodexState(true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",["整理装配图纸与明细表","导出本周复习资料"],true);
         var music=new MediaInfo("远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
         void Assert(bool yes,string title){if(!yes)throw new Exception(title);log("OK "+title);}
+        if(kind=="displays"){await CheckDisplays(sample,music,log);return;}
         if(kind=="host"){
             await Task.Delay(1500);
             Draw(false);UpdateLayout();
@@ -82,11 +84,11 @@ internal partial class Notch
             using var process=Process.GetCurrentProcess();
             double WS()=>PrivateWorkingSet(process)/1048576.0;
             bridge.Start(false);
-            if(kind is "codex" or "hidden")codex.Start();
+            if(kind is "codex" or "hidden" or "dualhidden")codex.Start();
             if(kind=="codex")codex.Changed+=s=>Ui(()=>Agent(s));
             tick.Start();
-            desktop=kind=="hidden"?Desktop.Full:Desktop.Normal;
-            Draw(false);
+            if(screenCheck){SyncDisplays(true);await Task.Delay(750);log("screens="+members.Count);}
+            Each(n=>{n.desktop=kind is "hidden" or "dualhidden"?Desktop.Full:Desktop.Normal;n.Draw(false);});
             await Task.Delay(4500);
             var start=process.TotalProcessorTime;
             var sw=Stopwatch.StartNew();
@@ -160,7 +162,7 @@ internal partial class Notch
         shelf.Finish([a],DragDropEffects.Move);Assert(shelf.Files.Count==2,"Reject unconfirmed move");
         shelf.Finish([a],DragDropEffects.Copy);Assert(shelf.Files.Single()==b&&File.ReadAllText(a)=="source","Partial copy");
         Go(View.Settings);startup="已关闭";await Snap("settings");
-        Go(View.Location);await Snap("location");Collapse();
+        Go(View.Location);await Snap("location");Go(View.Messages);await Snap("messages");Collapse();
         Music(music with{Playing=false});Assert(mode==Mode.Codex,"Pause music");
         Agent(sample with{Running=false});Assert(mode==Mode.Weather,"Exit app");
         desktop=Desktop.Slim;await Snap("slim");
