@@ -164,6 +164,11 @@ internal partial class Notch
         Assert(mode==Mode.Weather,"Weather priority");await Snap("weather");
         peek=true;await Snap("preview");peek=false;
         Open(View.Home);await Snap("forecast");Collapse();
+        var dual=sample with{Quota="5 小时剩余 86%",WeekQuota="本周剩余 72%",QuotaDetail="5 小时剩余 86% · 12/27 15:20 重置\n本周剩余 72% · 01/02 17:25 重置\n本地记录 · 11:15"};
+        Agent(dual with{Status="暂无任务",Titles=[]});await Snap("quota-compact");
+        Agent(sample with{Status="暂无任务",Titles=[],Quota="上次 · 本周剩余 72%"});await Snap("quota-last");
+        Agent(dual);peek=true;await Snap("quota-peek");peek=false;
+        Open(View.Home);await Snap("quota-open");Collapse();
         Agent(sample);Assert(mode==Mode.Codex,"Codex priority");await Snap("coding");
         peek=true;await Snap("combined-peek");
         Notify("微信 · 小林","收到",0);await Snap("combined-notice");

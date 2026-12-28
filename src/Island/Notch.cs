@@ -233,6 +233,19 @@ internal partial class Notch
     bool SummaryVisible=>peek&&hoverView==HoverView.Overview||(opened&&view is View.Home or View.Player);
     string TaskLabel=>agent.Titles.Length>0?agent.Titles[0]:(!agent.Connected?"任务状态暂不可用":agent.Status=="暂无任务"?"暂无 Codex 任务":agent.Status);
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
+    TextBlock QuotaText(bool compact=false,string? week=null){
+        var label=week??Quota;
+        var ink=label.StartsWith("上次",StringComparison.Ordinal)||!label.Contains('%')?Grey:week==null?Mint:Blue;
+        var text=Text(label,compact||week!=null?12.5:13,ink,true,156);
+        text.HorizontalAlignment=HorizontalAlignment.Right;
+        return text;
+    }
+    FrameworkElement OverviewQuota(){
+        if(agent.WeekQuota is not {Length:>0} week)return QuotaText();
+        var block=Stack(QuotaText(),Space(0,3),QuotaText(week:week));
+        block.VerticalAlignment=VerticalAlignment.Center;
+        return block;
+    }
     string WeatherLabel=>Current==null?(prefs.Place==null?"设置天气":leader.weatherBusy?"正在更新":"天气暂不可用"):Current.Name;
     // Pick by local hour, never by redraw. Both screens read the primary's
     // selection even when they enter compact mode at different times.
@@ -265,8 +278,12 @@ internal partial class Notch
             row=Row(Cover(media,23),Space(11),Text(media!.Title,13.5,White,true,180),Space(14),Wave());
         else if(mode==Mode.Codex){
             var task=ShowGreeting?leader.greeting:(agent.NeedsInput?"等你操作 · ":"")+TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
-            row=Row(ChatGptIcon(),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
-              CompactDivider(),Text(Quota,12.5,Mint,true,156));
+            // Give the selected period its natural width. Only the task title
+            // may ellipsize, even with two unread app buttons beside the quota.
+            var summary=Split(Text(task,13,White,true,170),Row(CompactDivider(),QuotaText(true)));
+            double extra=logic.Quiet?30:logic.Pending.Count switch { 2=>58,1=>32,_=>0 };
+            summary.MaxWidth=Width-2*Shoulder-32-25-extra-6;
+            row=Row(ChatGptIcon(),Space(9),summary);
         }else{
             row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
             if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Text(w.Temp,14,Gold,true));}
@@ -281,7 +298,7 @@ internal partial class Notch
         var title=Text(TaskLabel,14,White,true);
         if(opened)title.ToolTip=TaskLabel;
         var lines=Stack(title,Space(0,3),Text(sub,12,Grey));
-        var left=Split(MarginOf(lines,0,0,10),Text(Quota,13,Mint,true,148));
+        var left=Split(MarginOf(lines,0,0,10),OverviewQuota());
         return Split(MarginOf(ChatGptIcon(),0,0,10),left,fitStart:true);
     }
     FrameworkElement NoticeList()

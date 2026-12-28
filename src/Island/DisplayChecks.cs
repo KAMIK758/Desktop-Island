@@ -71,9 +71,42 @@ internal partial class Notch
             Each(n=>{n.Agent(state);n.Draw(false);n.UpdateLayout();});
         }
         bool Fits(Notch n)=>n.shape==Shape.Compact&&n.shell.ActualWidth<=n.Width&&n.content.ActualWidth<=n.shell.ActualWidth+1;
+        bool FullQuota(Notch n,string label){
+            n.UpdateLayout();
+            var text=Items(n.page).OfType<TextBlock>().SingleOrDefault(t=>t.Text==label);
+            if(text==null||text.ActualWidth==0)return false;
+            double x=text.TranslatePoint(new Point(),n.shell).X;
+            var natural=new FormattedText(label,System.Globalization.CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
+                new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,text.Foreground,
+                null,TextFormattingMode.Display,VisualTreeHelper.GetDpi(n).PixelsPerDip);
+            return text.ActualWidth+1.5>=natural.Width&&x>=Shoulder&&x+text.ActualWidth<=n.shell.ActualWidth-Shoulder+1&&
+                n.shell.ActualWidth<=n.Width&&n.content.ActualWidth<=n.shell.ActualWidth+1;
+        }
         foreach(bool floating in new[]{false,true}){
             prefs.Floating=floating;
             RefreshGreeting(clock);
+            var dual=sample with {Titles=[new string('宽',52)],Quota="上次 · 5 小时剩余 99.9%",WeekQuota="上次 · 本周剩余 99.9%",
+                QuotaDetail="5 小时剩余 99.9% · 12/27 15:00 重置\n本周剩余 99.9% · 01/02 17:25 重置\n上次记录 · 12/27 10:30 · 等待刷新"};
+            Render(dual);
+            Check(peers.All(n=>Fits(n)&&FullQuota(n,dual.Quota)&&!Has(n,dual.WeekQuota)),$"Only five hours in compact, floating={floating}");
+            Render(dual with {Status="暂无任务",Titles=[]});
+            Check(peers.All(n=>Fits(n)&&FullQuota(n,dual.Quota)&&Has(n,greeting)&&!Has(n,dual.WeekQuota)),"Greeting with five hours alone");
+            logic.Chat("微信 · 测试","消息",Now);logic.Chat("QQ · 测试","消息",Now);logic.Expire(Now+5100);
+            Render(dual);
+            Check(peers.All(n=>Fits(n)&&FullQuota(n,dual.Quota)&&!Has(n,dual.WeekQuota)),"Five hours and both unread icons fit");
+            logic.Clear();
+            foreach(var n in peers){
+                n.peek=true;n.Draw(false);
+                Check(FullQuota(n,dual.Quota)&&FullQuota(n,dual.WeekQuota)&&Has(n,"18°C"),"Dual quota and weather on hover");
+                var marks=Items(n.page).OfType<TextBlock>().Where(t=>t.Text==dual.Quota||t.Text==dual.WeekQuota)
+                    .OrderBy(t=>t.TranslatePoint(new Point(),n.page).Y).ToArray();
+                Check(marks.Length==2&&marks[0].Text==dual.Quota&&marks[1].TranslatePoint(new Point(),n.page).Y>=
+                    marks[0].TranslatePoint(new Point(),n.page).Y+marks[0].ActualHeight-.5,"Five hours above week without overlap");
+                n.Open(View.Home);n.Draw(false);
+                Check(FullQuota(n,dual.Quota)&&Has(n,dual.QuotaDetail)&&n.taskDetails is {ScrollableHeight:0},
+                    "Dual quota and both resets in panel");
+                n.Collapse();
+            }
             Render(sample);
             Check(peers.All(n=>Fits(n)&&HasLogo(n)&&n.glint.Kind==LightKind.Codex),
                 $"ChatGPT logo with active Codex light, floating={floating}");

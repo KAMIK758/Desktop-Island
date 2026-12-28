@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.11](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.11) · 同时查看两档额度
+
+- 常态优先显示有效的 5 小时额度，预览可同时显示短周期与周额度。
+- 增强完成光效。重启后尝试读取尚未过期的额度记录，并标明历史状态。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.11) · [与 v1.2.10 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.10...v1.2.11)
+
 ## [v1.2.10](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.10) · 补齐任务回复提醒
 
 - 已跟踪的工具任务收到最终答复后，用两次天蓝光提示。

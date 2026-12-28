@@ -6,6 +6,7 @@ internal sealed record CodexState(bool Running, string Quota, string QuotaDetail
                                   string[] Titles, bool Connected)
 {
     internal const string InputStatus="等待你操作";
+    internal string? WeekQuota { get; init; }
     public bool Working=>Running&&Connected&&Status=="正在执行"&&Titles.Length>0;
     public bool NeedsInput=>Running&&Connected&&Status==InputStatus&&Titles.Length>0;
 }
@@ -74,7 +75,7 @@ internal sealed class CodexSource : IDisposable
 
     private void Publish(CodexState current)
     {
-        if (last == null || last.Running != current.Running || last.Quota != current.Quota ||
+        if (last == null || last.Running != current.Running || last.Quota != current.Quota || last.WeekQuota != current.WeekQuota ||
             last.QuotaDetail != current.QuotaDetail || last.Status != current.Status ||
             last.Connected != current.Connected || !last.Titles.SequenceEqual(current.Titles))
         {
@@ -154,7 +155,7 @@ internal sealed class CodexSource : IDisposable
                 Reset();
                 owner = snapshot.Owner;
             }
-            var (quota, detail) = quotas.Read(home, snapshot.Rows, now);
+            var (quota, detail, week) = quotas.Read(home, snapshot.Rows, now, desktopStarted);
             var result = tracker.Observe(snapshot.Rows, desktopStarted.Value, now);
             if (!stop.IsCancellationRequested)
             {
@@ -165,7 +166,7 @@ internal sealed class CodexSource : IDisposable
                     else Replied?.Invoke(e.Name);
                 }
             }
-            return new(true, quota, detail, result.Status, result.Titles, true);
+            return new(true, quota, detail, result.Status, result.Titles, true) { WeekQuota = week };
         }
         catch
         {

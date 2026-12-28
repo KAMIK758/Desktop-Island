@@ -28,11 +28,13 @@ internal sealed class UnreadLight : FrameworkElement
     public Color HueColor=>Hue(Kind);
     internal static DoubleAnimationUsingKeyFrames Pulses(){
         var frames=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromMilliseconds(Logic.CompletionMs),FillBehavior=FillBehavior.Stop};
-        void Key(int ms,double alpha)=>frames.KeyFrames.Add(new LinearDoubleKeyFrame(alpha,TimeSpan.FromMilliseconds(ms)));
+        void Key(int ms,double alpha)=>frames.KeyFrames.Add(new SplineDoubleKeyFrame(alpha,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)),new KeySpline(.35,0,.30,1)));
         Key(0,0);
         for(int pulse=0;pulse<2;pulse++){
-            int start=130+pulse*635;
-            Key(start,0);Key(start+125,1);Key(start+230,1);Key(start+555,0);
+            // Two long, soft crests with a dark pause, contained in the 4 s card.
+            int start=120+pulse*1760;
+            Key(start,0);Key(start+250,1);Key(start+950,1);Key(start+1530,0);
         }
         Key(Logic.CompletionMs,0);
         Timeline.SetDesiredFrameRate(frames,30);
@@ -160,6 +162,7 @@ internal sealed class UnreadLight : FrameworkElement
         if(Visibility!=Visibility.Visible||h<3||w<2*shoulder+12)return;
         bool slim=h<10;
         CoreWidth=level switch{0=>1.65,2=>2.85,_=>2.25};
+        if(Kind==LightKind.Completed)CoreWidth+=level==0?.45:.8;
         if(slim)CoreWidth=Math.Min(h*.36,CoreWidth*.76);
         double inset=Math.Min(h*.27,CoreWidth*.5+.65);
         var path=Track(w,h,shoulder,inset,capsule);
@@ -181,8 +184,11 @@ internal sealed class UnreadLight : FrameworkElement
                 pen.Freeze();
                 dc.DrawGeometry(null,pen,stroke);
             }
-            if(!slim)Glow(CoreWidth+5,46);
-            Glow(CoreWidth,245);
+            if(!slim){
+                Glow(CoreWidth+9,30);
+                Glow(CoreWidth+4,76);
+            }
+            Glow(CoreWidth,255);
             return;
         }
         // A single moving transform drives the core and two feathered halos. A

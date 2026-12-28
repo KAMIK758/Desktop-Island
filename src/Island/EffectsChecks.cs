@@ -50,7 +50,10 @@ internal partial class Notch
         Assert(ColorIs(LightKind.Notification)&&logic.TaskDone==null,"Pending chat protects a deferred blue signal after the reply card");
         Acknowledge(ChatApp.WeChat);Redraw();
         Assert(ColorIs(LightKind.Completed)&&logic.CompletionDueBy==0&&logic.CompletionUntil>Now,"Acknowledge starts a shared two-flash sequence");
-        logic.Expire(Now+1700);Redraw();
+        Assert(Logic.CompletionMs==3600,"Two slower pulses occupy 3.6 seconds");
+        logic.Expire(Now+1800);Redraw();
+        Assert(ColorIs(LightKind.Completed),"Second half of the signal is still reserved");
+        logic.Expire(Now+Logic.CompletionMs+100);Redraw();
         Assert(ColorIs(LightKind.Off)&&logic.CompletionUntil==0,"Deferred finish cannot repeat");
         logic.Clear();Notify("微信 · 测试","提示",0);Notify("Codex 已回复","示例任务",4);
         logic.Expire(Now+31000);Acknowledge(ChatApp.WeChat);Redraw();
@@ -60,18 +63,23 @@ internal partial class Notch
         logic.Clear();
         Notify("Codex 任务完成","测试",4);Redraw();hues.Add(glint.HueColor);
         Assert(ColorIs(LightKind.Completed)&&Every(n=>!n.glint.Moving)&&hues.Count==6,"Six distinct hues and static completion path");
+        Assert(Every(n=>n.glint.CoreWidth>=2.9),"Wider blue rim on each screen");
         if(Animate){
             int peaks=0;bool bright=false;
+            long since=0;
+            var spans=new List<long>();
             var watch=System.Diagnostics.Stopwatch.StartNew();
-            while(watch.ElapsedMilliseconds<1590){
+            while(watch.ElapsedMilliseconds<Logic.CompletionMs+50){
                 bool lit=glint.Opacity>.58;
-                if(lit&&!bright)peaks++;
+                if(lit&&!bright){peaks++;since=watch.ElapsedMilliseconds;}
+                if(!lit&&bright)spans.Add(watch.ElapsedMilliseconds-since);
                 bright=lit;
                 await Task.Delay(22);
             }
             Assert(peaks==2&&!bright,"Completion flashes exactly twice, peaks="+peaks);
+            Assert(spans.Count==2&&spans.All(m=>m>=850),"Sustained bright times in ms: "+string.Join(", ",spans));
         }
-        logic.Expire(Now+1600);Redraw();
+        logic.Expire(logic.CompletionUntil+1);Redraw();
         Assert(ColorIs(LightKind.Off)&&logic.TaskDone!=null,"Only the completion card remains after two pulses");
         logic.Clear();Redraw();
         ApplyCodex(waiting);ApplyCodex(work);Redraw();

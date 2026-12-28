@@ -174,7 +174,7 @@ internal sealed class Logic
     public bool Quiet;
     public Notice? Status,TaskDone,TimerDone;
     public long CompletionUntil {get;private set;}
-    public const int CompletionMs=1500;
+    public const int CompletionMs=3600;
     // One short-lived opportunity, shared by all displays. Higher-priority
     // notices may hold the rim, but must not consume the two flashes unseen.
     public long CompletionDueBy {get;private set;}

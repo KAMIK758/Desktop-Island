@@ -8,6 +8,7 @@ internal sealed class CodexQuota
 {
     private sealed record Window(int Minutes, double Remaining, DateTimeOffset Reset)
     {
+        public string Percent => Remaining.ToString("0.#", CultureInfo.InvariantCulture) + "%";
         public string Text
         {
             get
@@ -19,7 +20,7 @@ internal sealed class CodexQuota
                     > 0 when Minutes % 60 == 0 => $"{Minutes / 60} 小时",
                     _ => $"{Minutes} 分钟"
                 };
-                return duration + "剩余 " + Remaining.ToString("0.#", CultureInfo.InvariantCulture) + "%";
+                return duration + "剩余 " + Percent;
             }
         }
     }
@@ -29,10 +30,13 @@ internal sealed class CodexQuota
 
     public void Clear() => cache.Clear();
 
-    internal (string Quota, string Detail) Read(string home, IReadOnlyList<CodexTaskRow> rows, DateTimeOffset now)
+    internal (string Quota, string Detail, string? WeekQuota) Read(string home, IReadOnlyList<CodexTaskRow> rows,
+        DateTimeOffset now, DateTimeOffset? desktopStarted = null)
     {
         Sample? latest = null;
-        var since = now.AddMinutes(-30);
+        // A restart clears memory but does not issue a quota event. Reconstruct
+        // the last known reading only from this owner's recent, verified files.
+        var since = now.AddHours(-24);
         foreach (var r in rows.Take(5))
         {
             if (r.UpdatedMs < since.ToUnixTimeMilliseconds()) break;
@@ -41,10 +45,11 @@ internal sealed class CodexQuota
                 var info = SessionFile(home, r);
                 if (info == null) continue;
                 if (!cache.TryGetValue(info.FullName, out var entry) ||
-                    entry.Length != info.Length || entry.Stamp != info.LastWriteTimeUtc)
+                    entry.Length != info.Length || entry.Stamp != info.LastWriteTimeUtc ||
+                    entry.Created != info.CreationTimeUtc)
                 {
                     if (cache.Count > 12) cache.Clear();
-                    var newest = FindLastUsage(info.FullName);
+                    var newest = FindLastUsage(info.FullName,entry==null||entry.Created!=info.CreationTimeUtc);
                     // A tool result (for example a screenshot) can push a valid sample
                     // outside the bounded tail. Only carry it forward for the same
                     // append-only session file, owner and existing freshness window.
@@ -59,11 +64,25 @@ internal sealed class CodexQuota
             }
             catch (Exception) { /* A rotating or unreadable rollout must not break task tracking. */ }
         }
-        var valid = latest?.Windows.Where(w => w.Reset > now).OrderBy(w => w.Remaining).ToArray();
-        if (latest == null || valid == null || valid.Length == 0)
-            return ("额度暂不可用", "近 30 分钟未收到有效的 Codex 额度记录");
+        if (latest == null)
+            return ("额度待更新", "等待 Codex 写入当前账户的额度记录", null);
+        // Do not combine percentages from different events or restore a window
+        // after its reset. A single valid window still has a useful reading.
+        var valid = latest.Windows.Where(w => w.Reset > now).OrderBy(w => w.Minutes).ToArray();
+        if (valid.Length == 0)
+            return ("额度待更新", "上次额度已到重置时间，等待 Codex 更新", null);
+        bool previous = latest.Time < now.AddMinutes(-30) || latest.Time < desktopStarted;
+        string Label(Window w) => (previous ? "上次 · " : "") + w.Text;
+        // The provider can put either period in either slot. Compact gets
+        // exactly one period, and the overview adds the week on its own line.
+        var five = valid.FirstOrDefault(w => w.Minutes == 300);
+        var week = valid.FirstOrDefault(w => w.Minutes == 10080);
+        var first = five ?? week ?? valid.MinBy(w => w.Remaining)!;
+        string? extra = five != null && week != null ? Label(week) : null;
         var detail = string.Join("\n", valid.Select(w => $"{w.Text} · {w.Reset.LocalDateTime:MM/dd HH:mm} 重置"));
-        return (valid[0].Text, detail + $"\n本地记录 · {latest.Time.LocalDateTime:HH:mm}");
+        return (Label(first), detail + (previous
+            ? $"\n上次记录 · {latest.Time.LocalDateTime:MM/dd HH:mm} · 等待刷新"
+            : $"\n本地记录 · {latest.Time.LocalDateTime:HH:mm}"), extra);
     }
 
     private static FileInfo? SessionFile(string home, CodexTaskRow row)
@@ -98,11 +117,13 @@ internal sealed class CodexQuota
 
     // Only decode token_count event rows. Skip intervening lines as opaque bytes,
     // including tool arguments, text, messages and images. Never deserialize a rollout.
-    private static Sample? FindLastUsage(string path)
+    private static Sample? FindLastUsage(string path, bool cold)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.RandomAccess);
-        const int cap = 1024 * 1024;
+        // Only the first read of a file may look behind a large screenshot.
+        // Normal polling retains the original 64 KiB fast path and 1 MiB bound.
+        int cap = (cold ? 4 : 1) * 1024 * 1024;
         long end = file.Length;
         int count = (int)Math.Min(end, 64 * 1024);
         while (count > 0)
@@ -149,7 +170,7 @@ internal sealed class CodexQuota
             }
             finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
             if (count >= cap || count >= end) break;
-            count = (int)Math.Min(end, cap);
+            count = (int)Math.Min(end, Math.Min(cap, count * 16));
         }
         return null;
     }

@@ -85,6 +85,70 @@ static partial class Integration
             await win.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
             foreach(var w in peers)w.UpdateLayout();
         }
+        // Exercise the production reader, state publication and WPF layout after
+        // a desktop restart. All files and rendered labels here are synthetic.
+        var sessions=Directory.CreateDirectory(Path.Combine(home,"sessions")).FullName;
+        var trace=Path.Combine(sessions,$"rollout-local-{id}.jsonl");
+        string Sample(long at,long fiveReset,int weekUsed)=>System.Text.Json.JsonSerializer.Serialize(new {
+            timestamp=DateTimeOffset.FromUnixTimeSeconds(at).UtcDateTime.ToString("O"),
+            type="event_msg",payload=new {type="token_count",rate_limits=new {limit_id="codex",
+                primary=new {used_percent=14,window_minutes=300,resets_at=fiveReset},
+                secondary=new {used_percent=weekUsed,window_minutes=10080,resets_at=stamp+460800}
+            }}
+        })+"\n";
+        static IEnumerable<string> Lines(DependencyObject root){
+            if(root is System.Windows.Controls.TextBlock t)yield return t.Text;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+                foreach(var s in Lines(VisualTreeHelper.GetChild(root,i)))yield return s;
+        }
+        static string[] Contents(Window w)=>Lines((DependencyObject)Get(w,"page")).ToArray();
+        async Task ShowSample(string name){
+            foreach(var w in peers){Call(w,"Draw",false,false);w.UpdateLayout();}
+            await Task.Delay(330);
+            Image(win,(System.Windows.Controls.Grid)Get(win,"shell"),name);
+        }
+        var place=((Array)assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null)!).GetValue(0);
+        prefs.GetType().GetProperty("Place")!.SetValue(prefs,place);
+        prefs.GetType().GetProperty("Cached")!.SetValue(prefs,Activator.CreateInstance(assembly.GetType("Island.Reading")!,
+            new object?[]{place,DateTimeOffset.Now,2,18,true}));
+        prefs.GetType().GetProperty("Floating")!.SetValue(prefs,true);
+        var prior=stamp-11*3600;
+        History($"INSERT INTO thread_turns VALUES ('{id}','earlier',1,'completed',{prior-120},{prior},null,null);");
+        File.WriteAllText(trace,Sample(prior,stamp-3600,28));
+        Sql("state_5",$"UPDATE threads SET rollout_path='{trace.Replace("'","''")}',updated_at_ms={(prior*1000)}");
+        await Poll(0);
+        await ShowSample("quota-last");
+        Yes(peers.All(w=>Contents(w).Contains("上次 · 本周剩余 72%")&&!Contents(w).Any(s=>s.Contains("5 小时"))),
+            "Cold start 11h gap: marked weekly sample, expired five-hour window absent");
+        var stopped=Call(source,"Read",null!,DateTimeOffset.FromUnixTimeSeconds(stamp))!;
+        Call(source,"Publish",stopped);
+        await win.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+        foreach(var w in peers)w.UpdateLayout();
+        Yes(peers.All(w=>!Contents(w).Any(s=>s.Contains("剩余"))),"Desktop exit hides account percentages");
+        await Poll(0);
+        Yes(peers.All(w=>Contents(w).Contains("上次 · 本周剩余 72%")),"Restart restores labelled local sample");
+        File.AppendAllText(trace,Sample(stamp,stamp+14400,28));
+        Sql("state_5",$"UPDATE threads SET updated_at_ms={stamp*1000}");
+        await Poll(0);
+        await ShowSample("quota-compact");
+        Yes(peers.All(w=>Contents(w).Contains("5 小时剩余 86%")&&!Contents(w).Any(s=>s.Contains("本周"))),
+            "Fresh event: only the five-hour amount in compact on all displays");
+        foreach(var w in peers)w.GetType().GetField("peek",Access)!.SetValue(w,true);
+        await ShowSample("quota-peek");
+        Yes(peers.All(w=>Contents(w).Contains("5 小时剩余 86%")&&Contents(w).Contains("本周剩余 72%")&&Contents(w).Contains("18°C")),
+            "Hover shows five hours, week and weather together");
+        foreach(var w in peers)Call(w,"Collapse");
+        Call(win,"Open",Enum.Parse(assembly.GetType("Island.View")!,"Home"));
+        await ShowSample("quota-open");
+        Yes(Contents(win).Any(s=>s.Contains("5 小时剩余 86%")&&s.Contains("本周剩余 72%")&&s.Split("重置").Length==3),
+            "Panel shows both distinct reset times");
+        Call(win,"Collapse");
+        foreach(var w in peers){w.GetType().GetField("peek",Access)!.SetValue(w,true);Call(w,"Draw",false,false);}
+        File.AppendAllText(trace,Sample(stamp,stamp+14400,29));
+        await Poll(0);
+        Yes(peers.All(w=>Contents(w).Contains("本周剩余 71%")),"Week-only change refreshes an open preview");
+        foreach(var w in peers)Call(w,"Collapse");
+        await Task.Delay(390);
         foreach(var floating in new[]{true,false}){
             var style=floating?"capsule":"waterfall";
             string turn=floating?"one":"two";
@@ -119,13 +183,16 @@ static partial class Integration
             Yes(peers.All(p=>Lamp(p).EndsWith("已回复")),style+" ordinary completed work uses the reply label");
             var lit=new bool[peers.Length];
             var highs=new int[peers.Length];
+            var edges=peers.Select(_=>new List<long>()).ToArray();
             var shots=new List<(int Ms,BitmapSource Image)>();
             var clock=Stopwatch.StartNew();
-            while(clock.ElapsedMilliseconds<1820){
+            while(clock.ElapsedMilliseconds<3780){
                 for(int i=0;i<peers.Length;i++){
                     var on=BlueEdge(peers[i],out var bitmap);
+                    if(lit[i]!=on)edges[i].Add(clock.ElapsedMilliseconds);
                     if(i==0){
-                        if(on&&!lit[i]&&highs[i]==0)Image(peers[i],(System.Windows.Controls.Grid)Get(peers[i],"shell"),"reply-"+style,false);
+                        if(on&&shots.Count>0&&shots[^1].Ms<600&&clock.ElapsedMilliseconds>=600)
+                            Image(peers[i],(System.Windows.Controls.Grid)Get(peers[i],"shell"),"reply-"+style,false);
                         var pic=new CroppedBitmap(bitmap,new Int32Rect(13,0,444,83));
                         pic.Freeze();shots.Add(((int)clock.ElapsedMilliseconds,pic));
                     }
@@ -137,6 +204,9 @@ static partial class Integration
             for(int i=0;i<peers.Length;i++){
                 int dpi=(int)Math.Round(VisualTreeHelper.GetDpi(peers[i]).PixelsPerInchX);
                 Yes(highs[i]==2&&!lit[i],style+" dpi="+dpi+" rendered blue peaks="+highs[i]);
+                var e=edges[i];
+                Yes(e.Count==4&&e[1]-e[0]>=850&&e[3]-e[2]>=850&&e[2]-e[1]>=230&&e[3]>2830&&e[3]<3650,
+                    style+" dpi="+dpi+" blue transitions ms="+string.Join(",",e));
             }
             var dir=Directory.CreateDirectory(Path.Combine(root,"reply-"+style)).FullName;
             var delays=new List<int>();

@@ -67,16 +67,51 @@ internal static class Synthetic
         Assert(snap.Rows.Count == 1 && snap.Rows[0].Name=="任务甲", "filter identity, source, archived and role");
         var quota = new CodexQuota();
         var q = quota.Read(tmp,snap.Rows,now);
-        Assert(q.Quota=="本周剩余 72%" && q.Detail.Contains("5 小时剩余 76%") && q.Detail.Contains("重置"),"multiple quota windows and long ignored data");
+        const string fiveOnly="5 小时剩余 76%";
+        Assert(q.WeekQuota=="本周剩余 72%","overview attaches weekly balance");
+        Assert(quota.Read(tmp,snap.Rows,now.AddSeconds(3600)) is {Quota:"上次 · 本周剩余 72%",WeekQuota:null},
+            "after five-hour reset week takes over without a duplicate row");
+        Assert(q.Quota==fiveOnly && q.Detail.Contains("5 小时剩余 76%") && q.Detail.Contains("本周剩余 72%") &&
+            q.Detail.Split("重置").Length==3,"compact gives five hours priority even if the week has less left");
         File.AppendAllText(file,new string('x',1100000)+"\n");
-        Assert(quota.Read(tmp,snap.Rows,now).Quota=="本周剩余 72%","known valid sample survives a large appended tool result");
+        Assert(quota.Read(tmp,snap.Rows,now).Quota==fiveOnly,"known valid sample survives a large appended tool result");
+        Assert(new CodexQuota().Read(tmp,snap.Rows,now).Quota==fiveOnly,"cold start after a large appended tool result");
         File.WriteAllText(file,Rate().Replace("\"used_percent\":24","\"used_percent\":null"));
         Assert(quota.Read(tmp,snap.Rows,now).Quota=="本周剩余 72%","malformed primary does not discard valid secondary");
-        Assert(quota.Read(tmp,snap.Rows,now.AddMinutes(31)).Quota=="额度暂不可用","stale");
+        Assert(quota.Read(tmp,snap.Rows,now.AddMinutes(31)).Quota=="上次 · 本周剩余 72%","old sample clearly marked");
+        Assert(quota.Read(tmp,snap.Rows,now.AddSeconds(5000)).Quota=="额度待更新","never carry across reset");
         File.WriteAllText(file,Rate("codex",s-10));
-        Assert(quota.Read(tmp,snap.Rows,now).Quota=="额度暂不可用","expired");
+        Assert(quota.Read(tmp,snap.Rows,now).Quota=="额度待更新","expired");
         File.WriteAllText(file,Rate("other"));
-        Assert(quota.Read(tmp,snap.Rows,now).Quota=="额度暂不可用","unrelated quota");
+        Assert(quota.Read(tmp,snap.Rows,now).Quota=="额度待更新","unrelated quota");
+        string Update(string line,DateTimeOffset date)=>line.Replace(stamp,date.UtcDateTime.ToString("O"));
+        File.WriteAllText(file,Rate().Replace("\"used_percent\":28","\"used_percent\":null"));
+        Assert(quota.Read(tmp,snap.Rows,now) is {Quota:"5 小时剩余 76%",WeekQuota:null},"five-hour only");
+        File.WriteAllText(file,Rate().Replace("\"used_percent\":24","\"used_percent\":100").Replace("\"used_percent\":28","\"used_percent\":0"));
+        Assert(quota.Read(tmp,snap.Rows,now).Quota=="5 小时剩余 0%","zero is a valid amount");
+        File.WriteAllText(file,Rate().Replace("\"window_minutes\":300","\"window_minutes\":10080").Replace("\"window_minutes\":10080,\"resets_at\":"+(s+5000),"\"window_minutes\":300,\"resets_at\":"+(s+5000)));
+        Assert(quota.Read(tmp,snap.Rows,now) is {Quota:"5 小时剩余 72%",WeekQuota:"本周剩余 76%"},"order determined by window length");
+        var overnight=now.AddHours(-11);
+        var weekly=Update(Rate().Replace((s+3600).ToString(),(s-50).ToString()),overnight);
+        File.WriteAllText(file,weekly);
+        var former=snap.Rows[0] with { UpdatedMs=overnight.ToUnixTimeMilliseconds() };
+        var cached=new CodexQuota().Read(tmp,[former],now);
+        Assert(cached.Quota=="上次 · 本周剩余 72%" && !cached.Detail.Contains("5 小时") &&
+            cached.Detail.Contains(overnight.LocalDateTime.ToString("MM/dd HH:mm")) && cached.Detail.Contains("等待"),
+            "overnight restart keeps only the valid period with time");
+        File.WriteAllText(file,Update(Rate("codex",s+10000),now.AddMinutes(-50)));
+        Assert(quota.Read(tmp,snap.Rows,now) is {Quota:"上次 · 5 小时剩余 76%",WeekQuota:"上次 · 本周剩余 72%"},"both historical labels");
+        File.WriteAllText(file,Update(Rate(),now.AddDays(-2)));
+        Assert(!quota.Read(tmp,snap.Rows,now).Quota.Contains('%'),"no sample older than a day even in recently opened thread");
+        File.WriteAllText(file,Update(Rate(),now.AddMinutes(-8)));
+        using(var restart=new CodexSource(tmp)){
+            var boot=now.AddMinutes(-2);
+            Assert(restart.Read(boot,now).Quota.StartsWith("上次 · "),"pre-launch snapshot not advertised as current");
+            Assert(!restart.Read(null,now).Running,"desktop exited");
+            Assert(restart.Read(boot.AddMinutes(1),now).Quota.StartsWith("上次 · "),"new desktop process recovers last valid sample");
+            File.AppendAllText(file,Rate().Replace("\"used_percent\":24","\"used_percent\":31"));
+            Assert(restart.Read(boot.AddMinutes(1),now).Quota=="5 小时剩余 69%","fresh record supersedes snapshot immediately");
+        }
         File.WriteAllText(file,Rate());
         var start = now.AddHours(-1);
         using var app = new CodexSource(tmp);
@@ -85,7 +120,8 @@ internal static class Synthetic
         app.Replied += _ => replied++;
         Assert(!app.Read(null,now).Running,"process absent");
         var active = app.Read(start,now);
-        Assert(active.Connected && active.Titles.Length==1 && active.Status=="正在执行" && active.Quota.Contains("72%"),"live task");
+        Assert(active.Connected && active.Titles.Length==1 && active.Status=="正在执行" && active.Quota==fiveOnly &&
+            active.WeekQuota=="本周剩余 72%","live task with both periods");
         Sql("thread_history_1",$$"""
             INSERT INTO thread_items VALUES ('{{id}}','u','prompt','agentMessage','{"phase":"final_answer","questions":[{}]}',1);
             """);
@@ -143,7 +179,7 @@ internal static class Synthetic
         Assert(replied==2 && done==0,"later replies resume after quiet mode");
         Sql(".codex-global-state","UPDATE settings SET value='\"other\"' WHERE scope='global';");
         var other = app.Read(start,now);
-        Assert(!other.Quota.Contains("%") && !other.Titles.Contains("任务甲"),"identity change drops cache");
+        Assert(!other.Quota.Contains("%") && other.WeekQuota==null && !other.Titles.Contains("任务甲"),"identity change drops both periods");
         Sql(".codex-global-state","UPDATE settings SET value='\"missing\"' WHERE scope='global';");
         var invalid = app.Read(start,now);
         Assert(!invalid.Connected && invalid.Running && invalid.Titles.Length==0,"missing identity");
