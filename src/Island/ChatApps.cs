@@ -191,14 +191,17 @@ internal partial class Notch
         if(image!=null)return new Image{Width=size,Height=size,Source=image,Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center};
         return Disc("\uE8BD",White,app==ChatApp.QQ?B("#2189DD"):B("#18AF66"),size);
     }
-    FrameworkElement PendingApps(){
+    FrameworkElement PendingApps(bool preview=false){
         var row=Row();
+        int hit=preview?32:23;
         foreach(var app in logic.Pending.Order()){
-            if(row.Children.Count>0)row.Children.Add(Space(3));
-            var icon=Btn(ChatIcon(app,18),()=>OpenChat(app),null,"打开"+InstalledChat.Name(app),23,23);
+            if(row.Children.Count>0)row.Children.Add(Space(preview?6:3));
+            var art=ChatIcon(app,preview?22:18);
+            var icon=Btn(art,()=>OpenChat(app),null,"打开"+InstalledChat.Name(app),hit,hit);
             icon.ToolTip="左键打开，右键清除本应用的岛上提醒";
             WireChat(icon,app,false);
-            row.Children.Add(React(icon));
+            // Only the artwork responds to a press in the enlarged preview target.
+            row.Children.Add(React(icon,preview?art:null));
         }
         return row;
     }
@@ -210,8 +213,13 @@ internal partial class Notch
     }
     void RefreshPendingHost(){
         if(pendingHost==null)return;
-        pendingHost.Child=logic.Pending.Count==0?null:opened?MarginOf(PendingApps(),10):
-            Stack(Divider(),Split(Text("待查看",12,Grey),PendingApps()));
+        if(logic.Pending.Count==0){pendingHost.Child=null;return;}
+        if(opened){pendingHost.Child=MarginOf(PendingApps(),10);return;}
+        // Overlay the label and the icon group in one full-width cell. The
+        // centerline must not change with the caption or number of pending apps.
+        var label=Text("待查看",12,Grey);
+        label.HorizontalAlignment=HorizontalAlignment.Left;
+        pendingHost.Child=Stack(Divider(),new Grid{Children={label,Center(PendingApps(preview:true))}});
     }
     FrameworkElement MessageCard(ChatNotice m,double width){
         var label=m.Count>1?$"{m.AppName}  ·  {m.Count} 条":m.AppName;

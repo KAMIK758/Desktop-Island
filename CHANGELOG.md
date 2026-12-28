@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.3.4](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.4) · 更好点的待查看图标
+
+- 预览页中，单个或一组待查看图标相对于面板居中。
+- 图标增至 22，命中范围增至 32 × 32 逻辑像素，按压不改变点击范围。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.3.4) · [与 v1.3.3 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.3.3...v1.3.4)
+
 ## [v1.3.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.3) · 移出后自动收回
 
 - 展开后指针离开 1.5 秒自动收回。移回取消，文件拖放和进度拖动等操作期间暂停。

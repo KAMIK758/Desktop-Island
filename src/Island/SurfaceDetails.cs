@@ -36,11 +36,12 @@ internal partial class Notch
         glimmer.Opacity=amount;
         Glass.Data=glimmer.Data=outline;
     }
-    static T React<T>(T target)where T:FrameworkElement{
+    static T React<T>(T target,FrameworkElement? artwork=null)where T:FrameworkElement{
         var scale=new ScaleTransform();
         var drop=new TranslateTransform();
         var group=new TransformGroup{Children={scale,drop}};
-        target.RenderTransformOrigin=new Point(.5,.5);target.RenderTransform=group;
+        var visual=artwork??target;
+        visual.RenderTransformOrigin=new Point(.5,.5);visual.RenderTransform=group;
         bool down=false;
         void To(double size,double y,int ms,bool spring=false){
             if(!Animate)return;
