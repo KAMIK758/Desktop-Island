@@ -177,6 +177,7 @@ internal partial class Notch
             if(CanFallback&&Now>=nextHookCheck)ScanWeChat();
             if(logic.HasChats){CheckForegroundChat(GetForegroundWindow());SyncMessagePause();}
         }
+        RefreshGreeting(DateTime.Now);
         if(timer.Elapsed(DateTimeOffset.Now)){
             Each(n=>{if(n.opened&&n.view==View.Tools)n.Draw();});
             Notify("倒计时结束","",2);
@@ -218,17 +219,41 @@ internal partial class Notch
     string TaskLabel=>agent.Titles.Length>0?agent.Titles[0]:(!agent.Connected?"任务状态暂不可用":agent.Status=="暂无任务"?"暂无 Codex 任务":agent.Status);
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
     string WeatherLabel=>Current==null?(prefs.Place==null?"设置天气":leader.weatherBusy?"正在更新":"天气暂不可用"):Current.Name;
+    // Pick by local hour, never by redraw. Both screens read the primary's
+    // selection even when they enter compact mode at different times.
+    static readonly string[][] Greetings=[
+        ["夜深了，还好吗？","愿你有个好梦","你还好吗？","愿你一夜好眠","晚安呀"],
+        ["早呀，睡得好吗？","早上好呀","早餐吃了吗？","你好吗？","今天有期待吗？","早呀，心情好吗？"],
+        ["午饭吃了吗？","中午好呀","上午还顺利吗？","中午歇会儿吗？"],
+        ["下午好呀","今天开心吗？","你好吗？","今天顺利吗？","来杯茶吗？"],
+        ["你还好吗？","晚上好呀","晚饭吃了吗？","今天过得好吗？","忙完了吗？","今天开心吗？"],
+        ["晚安，好梦","今晚还好吗？","愿你做个好梦","今晚过得好吗？"]
+    ];
+    static string GreetingAt(DateTime local){
+        int hour=local.Hour;
+        var options=Greetings[hour switch {<5=>0,<11=>1,<14=>2,<18=>3,<23=>4,_=>5}];
+        return options[(DateOnly.FromDateTime(local).DayNumber+hour)%options.Length];
+    }
+    string greeting=GreetingAt(DateTime.Now);
+    bool ShowGreeting=>mode==Mode.Weather||mode==Mode.Codex&&agent.Connected&&agent.Titles.Length==0&&agent.Status=="暂无任务";
+    void RefreshGreeting(DateTime local){
+        var next=GreetingAt(local);
+        if(next==greeting)return;
+        greeting=next;
+        Each(n=>{if(n.shape==Shape.Compact&&n.ShowGreeting)n.Draw();});
+    }
+    static FrameworkElement CompactDivider()=>MarginOf(new Border{Width=1,Background=Line,Height=16},11,0,11);
     FrameworkElement Compact()
     {
         StackPanel row;
         if(mode==Mode.Music)
             row=Row(Cover(media,23),Space(11),Text(media!.Title,13.5,White,true,180),Space(14),Wave());
         else if(mode==Mode.Codex){
-            var task=TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
+            var task=ShowGreeting?leader.greeting:TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
             row=Row(Busy(agent.Working),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
-              MarginOf(new Border{Width=1,Background=Line,Height=16},11,0,11),Text(Quota,12.5,Mint,true,156));
+              CompactDivider(),Text(Quota,12.5,Mint,true,156));
         }else{
-            row=Row(WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
+            row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
             if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Text(w.Temp,14,Gold,true));}
         }
         if(logic.Quiet)row.Children.Add(MarginOf(Icon("\uE708",12,Grey),10));

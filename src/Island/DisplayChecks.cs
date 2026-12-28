@@ -46,6 +46,61 @@ internal partial class Notch
         SyncDisplays(true);
         Check(peers.SequenceEqual(members),"No duplicate windows after refresh");
         var other=peers.Last();
+        var idle=sample with { Status="暂无任务",Titles=[] };
+        var clock=new DateTime(2026,12,26,21,15,0);
+        var messages=Enumerable.Range(0,7*24).Select(i=>GreetingAt(clock.AddHours(i))).ToHashSet();
+        Check(messages.Contains("你好吗？")&&messages.Contains("今天开心吗？")&&messages.SetEquals(Greetings.SelectMany(x=>x)),
+            "A week of local time covers all greetings");
+        string[] Words(Notch n){
+            n.UpdateLayout();
+            return Items(n.page).OfType<TextBlock>().Where(t=>t.ActualWidth>0).Select(t=>t.Text).ToArray();
+        }
+        bool Has(Notch n,params string[] labels)=>labels.All(Words(n).Contains);
+        void Render(CodexState state){
+            Each(n=>{n.Agent(state);n.Draw(false);n.UpdateLayout();});
+        }
+        bool Fits(Notch n)=>n.shape==Shape.Compact&&n.shell.ActualWidth<=n.Width&&n.content.ActualWidth<=n.shell.ActualWidth+1;
+        foreach(bool floating in new[]{false,true}){
+            prefs.Floating=floating;
+            RefreshGreeting(clock);
+            Render(idle);
+            Check(peers.All(n=>Fits(n)&&Has(n,greeting,sample.Quota)&&!Has(n,"暂无 Codex 任务")&&n.glint.Kind==LightKind.Off),
+                $"Idle compact greeting, quota, lights off, floating={floating}");
+            var original=page.Child;
+            RefreshGreeting(clock.AddMinutes(44));
+            Check(page.Child==original,"No redraw in the same hour");
+            RefreshGreeting(clock.AddHours(1));
+            Check(greeting!=GreetingAt(clock)&&peers.All(n=>Has(n,greeting,sample.Quota)),"Hourly greeting synced across displays");
+            other.peek=true;other.Draw(false);
+            Check(Has(other,"暂无 Codex 任务",sample.Quota)&&!Has(other,greeting),"Hover retains explicit idle status");
+            other.Open(View.Home);other.Draw(false);
+            Check(Has(other,"暂无 Codex 任务",sample.Quota)&&!Has(other,greeting),"Open panel retains explicit idle status");
+            other.Collapse();
+            Render(idle with {Running=false,Connected=false});
+            Check(peers.All(n=>Fits(n)&&Has(n,greeting,"多云","18°C")&&!Has(n,sample.Quota)),"Exit switches to greeting and weather");
+            var reading=prefs.Cached!;
+            prefs.Cached=reading with{Code=1,Degrees=-35};
+            RefreshGreeting(new DateTime(2026,12,26,5,0,0));
+            Render(idle with {Running=false});
+            Check(peers.All(n=>Fits(n)&&Has(n,greeting,"晴间多云","-35°C")),"Cold weather and long text fit both screens");
+            prefs.Cached=reading;
+        }
+        prefs.Floating=false;
+        Render(idle with {Connected=false});
+        Check(peers.All(n=>Has(n,"任务状态暂不可用")&&!Has(n,greeting)),"No greeting for disconnected Codex");
+        foreach(var state in new[]{"正在执行","等待响应","排队中","状态待确认"}){
+            Render(sample with{Status=state});
+            Check(peers.All(n=>!Has(n,greeting)&&Words(n).Any(t=>t.StartsWith(sample.Titles[0]))),state+" keeps task title");
+        }
+        Render(idle);
+        Each(n=>{n.Music(music);n.Draw(false);});
+        var player=page.Child;
+        RefreshGreeting(clock);
+        Check(player==page.Child&&peers.All(n=>Has(n,music.Title)&&!Has(n,greeting)),"Hourly change never interrupts music");
+        Each(n=>{n.Music(music with {Playing=false});n.Draw(false);});
+        Check(peers.All(n=>Has(n,greeting,sample.Quota)),"Pause restores current greeting");
+        Each(n=>n.Music(null));
+        RefreshGreeting(DateTime.Now);
         Each(n=>n.Agent(sample));
         void Joint(Notch n,string tag){
             n.Draw(false);n.UpdateLayout();

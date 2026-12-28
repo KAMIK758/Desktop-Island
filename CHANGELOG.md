@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.6](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.6) · 空闲时的一句问候
+
+- 没有进行中的 Codex 任务时，摘要左侧按时段显示简短问候。
+- 桌面助手退出后，问候与当地天气一起显示。各屏幕共用同一句。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.6) · [与 v1.2.5 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.5...v1.2.6)
+
 ## [v1.2.5](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.5) · 整行进入播放器
 
 - 点击已暂停歌曲的封面、歌名或旁边的空白，即可进入岛内播放器。
