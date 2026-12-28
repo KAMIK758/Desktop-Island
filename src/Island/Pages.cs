@@ -21,7 +21,8 @@ internal partial class Notch
         if(view is View.Location or View.Player or View.Messages or View.Wellness)
             header.Children.Add(Symbol("\uE72B","返回",()=>Go(view==View.Player?View.Tools:view==View.Wellness?wellnessBack:View.Settings),Grey,14,null,26));
         else {
-            header.Children.Add(Icon(view switch {View.Settings=>"\uE713",View.Shelf=>"\uE8B7",View.Clipboard=>"\uE77F",View.Tools=>"\uE90F",_=>main==Mode.Weather?"\uE9CA":main==Mode.Music?"\uEC4F":"\uE756"},16,accent));
+            header.Children.Add(view==View.Home&&main==Mode.Codex ? ChatGptIcon() :
+                Icon(view switch {View.Settings=>"\uE713",View.Shelf=>"\uE8B7",View.Clipboard=>"\uE77F",View.Tools=>"\uE90F",_=>main==Mode.Weather?"\uE9CA":"\uEC4F"},16,accent));
             header.Children.Add(Space(8));
         }
         header.Children.Add(Text(title,14,accent,true));
@@ -54,7 +55,10 @@ internal partial class Notch
     {
         var list=Stack();
         string status=agent.Titles.Length==0?TaskLabel:$"{agent.Titles.Length} 项任务  ·  {agent.Status}";
-        list.Children.Add(Split(Row(Busy(agent.Working),Space(10),Text(status,15,White,true,192)),Text(Quota,13,Mint,true,147)));
+        FrameworkElement statusLine=Text(status,15,White,true,192);
+        if(agent.Working)statusLine=Row(TaskProgress(),Space(10),statusLine);
+        statusLine.HorizontalAlignment=HorizontalAlignment.Left;
+        list.Children.Add(Split(statusLine,Text(Quota,13,Mint,true,147)));
         if(agent.Titles.Length>0){
             var rows=Stack();
             for(int k=0;k<agent.Titles.Length;k++){
@@ -227,7 +231,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.6",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.7",12,Grey),0,8,0,5));
         return p;
     }
 }

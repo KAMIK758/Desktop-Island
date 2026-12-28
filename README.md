@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.2.6
+# 灵动岛 · Desktop Island v1.2.7
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 空闲时的一句问候
+## 任务图标进入摘要
 
-- 没有进行中的 Codex 任务时，摘要左侧按时段显示简短问候。
-- 桌面助手退出后，问候与当地天气一起显示。各屏幕共用同一句。
+- 为桌面助手增加独立的任务图标，常态和悬停时都能快速识别。
+- 公开版使用项目绘制的双星图形，保留原有的任务光带和进度反馈。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.6) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.7) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

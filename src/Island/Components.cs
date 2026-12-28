@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Input;
 using System.Windows.Shapes;
 using Path=System.Windows.Shapes.Path;
@@ -101,10 +102,28 @@ internal partial class Notch
         }
         p.Height=20;return p;
     }
-    static FrameworkElement Busy(bool active,double s=16)
+    // The desktop app supplies a transparent white mark for dark surfaces.
+    // Keep one decoded image for both monitors, independent of the app's versioned path.
+    static readonly BitmapSource ChatGptMark=LoadChatGptMark();
+    static BitmapSource LoadChatGptMark()
     {
-        if(!active)return Icon("\uE756",s,Mint);
-        var grid=new Grid{Width=s,Height=s,VerticalAlignment=VerticalAlignment.Center};
+        using var file=typeof(Notch).Assembly.GetManifestResourceStream("Island.Assistant.png")
+            ??throw new InvalidOperationException("Missing assistant icon resource");
+        var mark=BitmapFrame.Create(file,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+        mark.Freeze();
+        return mark;
+    }
+    static Image ChatGptIcon()
+    {
+        var logo=new Image{Source=ChatGptMark,Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center,
+            SnapsToDevicePixels=true,IsHitTestVisible=false};
+        RenderOptions.SetBitmapScalingMode(logo,BitmapScalingMode.HighQuality);
+        AutomationProperties.SetName(logo,"ChatGPT");
+        return logo;
+    }
+    static FrameworkElement TaskProgress()
+    {
+        var grid=new Grid{Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center};
         grid.Children.Add(new Ellipse{Stroke=B("#31544E"),StrokeThickness=2});
         var arc=new Path{Data=Geometry.Parse("M8,1 A7,7 0 0 1 15,8"),Stroke=Mint,StrokeThickness=2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Width=16,Height=16,RenderTransformOrigin=new(.5,.5)};
         var rot=new RotateTransform();

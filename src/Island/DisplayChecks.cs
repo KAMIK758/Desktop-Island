@@ -56,6 +56,17 @@ internal partial class Notch
             return Items(n.page).OfType<TextBlock>().Where(t=>t.ActualWidth>0).Select(t=>t.Text).ToArray();
         }
         bool Has(Notch n,params string[] labels)=>labels.All(Words(n).Contains);
+        bool HasLogo(Notch n){
+            n.UpdateLayout();
+            var matches=Items(n.page).OfType<Image>().Where(i=>i.Source==ChatGptMark).ToArray();
+            if(matches.Length!=1)return false;
+            var icon=matches[0];
+            var x=icon.TranslatePoint(new Point(),n.shell).X;
+            return ChatGptMark.IsFrozen&&ChatGptMark.PixelWidth==256&&ChatGptMark.PixelHeight==256&&
+                icon.ActualWidth==16&&icon.ActualHeight==16&&x>=0&&x<n.shell.ActualWidth/2&&
+                !icon.IsHitTestVisible&&System.Windows.Automation.AutomationProperties.GetName(icon)=="ChatGPT";
+        }
+        bool NoLogo(Notch n)=>!Items(n.page).OfType<Image>().Any(i=>i.Source==ChatGptMark);
         void Render(CodexState state){
             Each(n=>{n.Agent(state);n.Draw(false);n.UpdateLayout();});
         }
@@ -63,7 +74,11 @@ internal partial class Notch
         foreach(bool floating in new[]{false,true}){
             prefs.Floating=floating;
             RefreshGreeting(clock);
+            Render(sample);
+            Check(peers.All(n=>Fits(n)&&HasLogo(n)&&n.glint.Kind==LightKind.Codex),
+                $"ChatGPT logo with active Codex light, floating={floating}");
             Render(idle);
+            Check(peers.All(HasLogo),$"One ChatGPT icon on the left while idle, floating={floating}");
             Check(peers.All(n=>Fits(n)&&Has(n,greeting,sample.Quota)&&!Has(n,"暂无 Codex 任务")&&n.glint.Kind==LightKind.Off),
                 $"Idle compact greeting, quota, lights off, floating={floating}");
             var original=page.Child;
@@ -72,11 +87,18 @@ internal partial class Notch
             RefreshGreeting(clock.AddHours(1));
             Check(greeting!=GreetingAt(clock)&&peers.All(n=>Has(n,greeting,sample.Quota)),"Hourly greeting synced across displays");
             other.peek=true;other.Draw(false);
+            Check(HasLogo(other),"ChatGPT icon on preview");
             Check(Has(other,"暂无 Codex 任务",sample.Quota)&&!Has(other,greeting),"Hover retains explicit idle status");
             other.Open(View.Home);other.Draw(false);
+            Check(HasLogo(other),"Single ChatGPT icon on expanded home");
+            var idleLabel=Items(other.page).OfType<TextBlock>().Single(t=>t.Text=="暂无 Codex 任务");
+            var mark=Items(other.page).OfType<Image>().Single(i=>i.Source==ChatGptMark);
+            Check(Math.Abs(idleLabel.TranslatePoint(new Point(),other.page).X-mark.TranslatePoint(new Point(),other.page).X)<=1,
+                "Idle task status lines up with header icon");
             Check(Has(other,"暂无 Codex 任务",sample.Quota)&&!Has(other,greeting),"Open panel retains explicit idle status");
             other.Collapse();
             Render(idle with {Running=false,Connected=false});
+            Check(peers.All(NoLogo),"No ChatGPT logo on weather view");
             Check(peers.All(n=>Fits(n)&&Has(n,greeting,"多云","18°C")&&!Has(n,sample.Quota)),"Exit switches to greeting and weather");
             var reading=prefs.Cached!;
             prefs.Cached=reading with{Code=1,Degrees=-35};
@@ -94,16 +116,19 @@ internal partial class Notch
         }
         Render(idle);
         Each(n=>{n.Music(music);n.Draw(false);});
+        Check(peers.All(NoLogo),"Music cover retains its own slot");
         var player=page.Child;
         RefreshGreeting(clock);
         Check(player==page.Child&&peers.All(n=>Has(n,music.Title)&&!Has(n,greeting)),"Hourly change never interrupts music");
         Each(n=>{n.Music(music with {Playing=false});n.Draw(false);});
+        Check(peers.All(HasLogo),"Pause restores ChatGPT logo");
         Check(peers.All(n=>Has(n,greeting,sample.Quota)),"Pause restores current greeting");
         Each(n=>n.Music(null));
         RefreshGreeting(DateTime.Now);
         Each(n=>n.Agent(sample));
         void Joint(Notch n,string tag){
             n.Draw(false);n.UpdateLayout();
+            Check(HasLogo(n),tag+" active Codex section has one ChatGPT logo");
             var shown=Items(n.page).OfType<TextBlock>().Where(t=>t.IsVisible&&t.ActualWidth>0).Select(t=>t.Text).ToHashSet();
             Check(shown.Contains("多云")&&shown.Contains("18°C")&&shown.Contains(sample.Quota)&&shown.Contains(sample.Titles[0])
                 &&n.content.ActualHeight<=n.shell.ActualHeight+2&&n.content.ActualWidth<=n.shell.ActualWidth+1,tag+" weather, task and quota");

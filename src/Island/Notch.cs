@@ -250,7 +250,7 @@ internal partial class Notch
             row=Row(Cover(media,23),Space(11),Text(media!.Title,13.5,White,true,180),Space(14),Wave());
         else if(mode==Mode.Codex){
             var task=ShowGreeting?leader.greeting:TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
-            row=Row(Busy(agent.Working),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
+            row=Row(ChatGptIcon(),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
               CompactDivider(),Text(Quota,12.5,Mint,true,156));
         }else{
             row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
@@ -267,7 +267,7 @@ internal partial class Notch
         if(opened)title.ToolTip=TaskLabel;
         var lines=Stack(title,Space(0,3),Text(sub,12,Grey));
         var left=Split(MarginOf(lines,0,0,10),Text(Quota,13,Mint,true,148));
-        return Split(MarginOf(Busy(agent.Working),0,0,10),left,fitStart:true);
+        return Split(MarginOf(ChatGptIcon(),0,0,10),left,fitStart:true);
     }
     FrameworkElement NoticeList()
     {

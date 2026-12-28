@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.7](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.7) · 任务图标进入摘要
+
+- 为桌面助手增加独立的任务图标，常态和悬停时都能快速识别。
+- 公开版使用项目绘制的双星图形，保留原有的任务光带和进度反馈。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.7) · [与 v1.2.6 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.6...v1.2.7)
+
 ## [v1.2.6](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.6) · 空闲时的一句问候
 
 - 没有进行中的 Codex 任务时，摘要左侧按时段显示简短问候。

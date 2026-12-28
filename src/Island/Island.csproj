@@ -12,7 +12,10 @@
     <ApplicationIcon Condition="Exists('../Packaging/Island.ico')">../Packaging/Island.ico</ApplicationIcon>
     <AssemblyName>Island</AssemblyName>
     <Product>灵动岛</Product>
-    <Version>1.2.6</Version>
+    <Version>1.2.7</Version>
     <DebugType>none</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assistant.png" LogicalName="Island.Assistant.png" />
+  </ItemGroup>
 </Project>
