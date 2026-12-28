@@ -45,7 +45,7 @@ internal partial class Notch
         Check(l.NextExpiry()==10050&&l.Expire(10050)&&l.Messages.Count==2,"Continue from remaining duration");
         l.Expire(15041);
         Check(!l.Alerts&&l.Pending.Count==2,"Only app markers retained");
-        Check(l.Opened(ChatApp.QQ)&&l.Pending.SetEquals([ChatApp.WeChat]),"Opening QQ clears only QQ");
+        Check(l.Opened(ChatApp.QQ)&&l.Pending.Count==1&&l.Pending.Contains(ChatApp.WeChat),"Opening QQ clears only QQ");
         l.Opened(ChatApp.WeChat);Check(!l.HasChats,"Opening WeChat clears final marker");
         l.Chat("微信","一",10);l.Chat("微信","二",20);
         Check(l.Messages.Count==2,"Unknown contacts kept separate");l.Clear();
@@ -100,7 +100,7 @@ internal partial class Notch
         logic.Expire(Now+6000);Redraw();
         Check(glint.IsVisible&&logic.Pending.Count==2&&logic.Messages.Count==0,"Unread glow after expiry");
         Acknowledge(ChatApp.QQ);Redraw();
-        Check(glint.IsVisible&&logic.Pending.SetEquals([ChatApp.WeChat]),"Other app pending");
+        Check(glint.IsVisible&&logic.Pending.Count==1&&logic.Pending.Contains(ChatApp.WeChat),"Other app pending");
         Acknowledge(ChatApp.WeChat);Redraw();Check(glint.Kind==LightKind.Codex,"Codex color restored after final app opened");
         Open(View.Settings);logic.Remind(BreakType.Stretch|BreakType.Water,Now);
         ReceiveMessage("微信 · 演示",longText);Redraw();

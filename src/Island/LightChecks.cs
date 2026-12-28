@@ -109,10 +109,14 @@ internal partial class Notch
         Check(Light(LightKind.Notification),"Last pending app retains priority");
         State(idle);
         Check(Light(LightKind.Notification),"Task finishing cannot cancel unread");
-        State(sample);Acknowledge(ChatApp.QQ);Redraw();
+        State(sample);
+        Check(Light(LightKind.Codex)&&logic.Pending.Contains(ChatApp.QQ),"New work shows over a previous unread marker");
+        State(sample with{Quota="剩余 81%"});
+        Check(Light(LightKind.Codex),"Quota refresh does not transfer priority");
+        Acknowledge(ChatApp.QQ);Redraw();
         Check(Light(LightKind.Codex),"Last acknowledgement restores ongoing task");
         logic.Notify("电源","",1,Now);Redraw();
-        Check(Light(LightKind.Codex),"System status never impersonates a chat");
+        Check(Light(LightKind.Off),"System card borrows no older light");
         logic.Expire(Now+3000);Redraw();
         Check(Light(LightKind.Codex),"Temporary notification expiry restores ongoing work");
         other.Open(View.Settings);Redraw();

@@ -161,9 +161,12 @@ internal sealed class Shelf
 }
 internal enum ChatApp { WeChat, QQ }
 [Flags] internal enum BreakType { None=0, Stretch=1, Water=2 }
-internal sealed record Notice(string Title,string Body,long Until,int Count=1);
+internal enum LightKind { Off, Notification, Codex, Waiting, Completed, Timer, Wellness }
+internal sealed record Notice(string Title,string Body,long Until,long Order,LightKind Light,int Count=1);
+internal readonly record struct AlertCard(long Order,LightKind Light,Notice? Info=null,ChatNotice? Chat=null);
 internal sealed record ChatNotice(ChatApp App,string Title,string Body,long Until,int Count,bool Generic,bool Demo,int LatestLength)
 {
+    public long Order {get;init;}
     public long Until {get;private set;}=Until;
     public void Postpone(long elapsed)=>Until+=elapsed;
     public string AppName=>App==ChatApp.QQ?"QQ":"微信";
@@ -175,35 +178,42 @@ internal sealed class Logic
     public Notice? Status,TaskDone,TimerDone;
     public long CompletionUntil {get;private set;}
     public const int CompletionMs=3600;
-    // One short-lived opportunity, shared by all displays. Higher-priority
-    // notices may hold the rim, but must not consume the two flashes unseen.
-    public long CompletionDueBy {get;private set;}
-    public bool CompletionIsReply {get;private set;}
-    public bool StartCompletion(long now){
-        if(CompletionDueBy<=now||Quiet||HasChats||TimerDone!=null||Reminder!=BreakType.None)return false;
-        CompletionDueBy=0;
-        CompletionUntil=now+CompletionMs;
-        return true;
-    }
+    public bool CompletionIsReply=>TaskDone?.Title=="Codex 已回复";
+    // A shared arrival order is independent of expiry, hover pauses and the
+    // clock's resolution. Redrawing a screen cannot create a new arrival.
+    long sequence,breakOrder,codexOrder;
+    public void WorkStarted()=>codexOrder=++sequence;
     public BreakType Reminder {get;private set;}
     long breakUntil;
     public const int ChatDuration=5000;
     readonly List<ChatNotice> messages=new();
-    readonly HashSet<ChatApp> pending=new();
+    readonly Dictionary<ChatApp,long> pending=new();
     long? pausedAt;
     public bool Paused=>pausedAt!=null;
     public IReadOnlyList<ChatNotice> Messages=>messages;
     public ChatNotice? Message=>messages.FirstOrDefault();
-    public IReadOnlySet<ChatApp> Pending=>pending;
+    public IReadOnlyCollection<ChatApp> Pending=>pending.Keys;
     public bool HasChats=>messages.Count>0||pending.Count>0;
     public bool Alerts=>messages.Count>0||Status!=null||TaskDone!=null||TimerDone!=null||Reminder!=BreakType.None;
     public void ClearChats(){messages.Clear();pending.Clear();pausedAt=null;}
-    public void Clear(){ClearChats();Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=CompletionDueBy=0;CompletionIsReply=false;}
+    public void Clear(){ClearChats();Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=codexOrder=0;}
+    IEnumerable<AlertCard> Cards(){
+        foreach(var message in messages)yield return new(message.Order,LightKind.Notification,Chat:message);
+        if(Reminder!=BreakType.None)yield return new(breakOrder,LightKind.Wellness);
+        if(TaskDone is {} task)yield return new(task.Order,task.Light,task);
+        if(TimerDone is {} timer)yield return new(timer.Order,timer.Light,timer);
+        if(Status is {} status)yield return new(status.Order,status.Light,status);
+    }
+    public IEnumerable<AlertCard> OrderedCards()=>Cards().OrderByDescending(c=>c.Order);
+    public AlertCard CurrentCard=>Alerts?OrderedCards().First():default;
+    public LightKind IdleLight(bool waiting,bool working){
+        if(pending.Count>0&&(!(waiting||working)||pending.Values.Max()>codexOrder))return LightKind.Notification;
+        return waiting?LightKind.Waiting:working?LightKind.Codex:LightKind.Off;
+    }
     public long NextExpiry(){
         var next=Math.Min(Status?.Until??long.MaxValue,TaskDone?.Until??long.MaxValue);
         if(TimerDone!=null)next=Math.Min(next,TimerDone.Until);
         if(CompletionUntil!=0)next=Math.Min(next,CompletionUntil);
-        if(CompletionDueBy!=0)next=Math.Min(next,CompletionDueBy);
         if(Reminder!=BreakType.None)next=Math.Min(next,breakUntil);
         if(!Paused)foreach(var c in messages)next=Math.Min(next,c.Until);
         return next;
@@ -226,48 +236,57 @@ internal sealed class Logic
         Expire(now);
         var app=title=="QQ"||title.StartsWith("QQ · ",StringComparison.Ordinal)?ChatApp.QQ:ChatApp.WeChat;
         int count=replace?.Count??1,latest=body.Length;
-        if(replace!=null&&replace.App==app)messages.Remove(replace);
+        if(replace!=null&&(replace.App!=app||!messages.Remove(replace)))return null;
+        // The native toast or OCR may fill an earlier placeholder. Keep that
+        // event's slot and lifetime instead of stealing a newer notification.
+        long order=replace?.Order??++sequence;
+        long until=replace?.Until??((pausedAt??now)+ChatDuration);
         // An entry with no sender is not a contact. Never merge unrelated senders or apps.
         var known=title.Contains(" · ")&&!generic;
         int i=known?messages.FindIndex(m=>m.App==app&&m.Title==title&&!m.Generic&&m.Demo==demo):-1;
         if(i>=0){
             var prior=messages[i];messages.RemoveAt(i);
             count+=prior.Count;
-            if(body.Length>0&&prior.Body.Length>0)body=body+"\n"+prior.Body;
+            if(body.Length>0&&prior.Body.Length>0)body=prior.Order>order?prior.Body+"\n"+body:body+"\n"+prior.Body;
+            if(prior.Order>order){order=prior.Order;until=prior.Until;latest=prior.LatestLength;}
         }
-        var item=new ChatNotice(app,title,body,(pausedAt??now)+ChatDuration,count,generic,demo,latest);
-        messages.Insert(0,item);
+        var item=new ChatNotice(app,title,body,until,count,generic,demo,latest){Order=order};
+        int position=messages.FindIndex(m=>m.Order<order);
+        messages.Insert(position<0?messages.Count:position,item);
         return item;
     }
     public void Remind(BreakType kind,long now){
         if(Quiet||kind==BreakType.None)return;
-        Reminder|=kind;breakUntil=now+9000;
+        Expire(now);
+        Reminder|=kind;breakUntil=now+9000;breakOrder=++sequence;
     }
     public void DismissBreak(BreakType kind)=>Reminder&=~kind;
     public void Notify(string title,string body,int channel,long now){
         if(Quiet)return;
         Expire(now);
-        if(channel==0)Chat(title,body,now);
-        else if(channel==1)Status=new(title,body,now+2000);
-        else if(channel==3)TimerDone=new(title,body,now+4000);
-        else if(channel==4){
-            TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
-            CompletionIsReply=title=="Codex 已回复";
-            CompletionUntil=0;CompletionDueBy=now+30000;
+        if(channel==0){Chat(title,body,now);return;}
+        long order=++sequence;
+        if(channel==1)Status=new(title,body,now+2000,order,LightKind.Off);
+        else if(channel==3)TimerDone=new(title,body,now+4000,order,LightKind.Timer);
+        else if(channel==5){
+            codexOrder=order;
+            Status=new(title,body,now+4000,order,LightKind.Waiting);
+        }else{
+            bool completion=channel==4;
+            TaskDone=new(title,body,now+4000,order,completion?LightKind.Completed:LightKind.Off,
+                TaskDone?.Title==title?TaskDone.Count+1:1);
+            CompletionUntil=completion?now+CompletionMs:0;
         }
-        else if(channel==5)Status=new(title,body,now+4000);
-        else TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
     }
     public bool Expire(long now){
         bool dirty=false;
         if(!Paused)for(int i=messages.Count-1;i>=0;i--){
             var m=messages[i];if(m.Until>now)continue;
-            if(!m.Demo)pending.Add(m.App);
+            if(!m.Demo)pending[m.App]=Math.Max(pending.GetValueOrDefault(m.App),m.Order);
             messages.RemoveAt(i);dirty=true;
         }
         if(Status?.Until<=now){Status=null;dirty=true;}
         if(TimerDone?.Until<=now){TimerDone=null;dirty=true;}
-        if(CompletionDueBy>0&&CompletionDueBy<=now){CompletionDueBy=0;dirty=true;}
         if(CompletionUntil>0&&CompletionUntil<=now){CompletionUntil=0;dirty=true;}
         if(TaskDone?.Until<=now){TaskDone=null;dirty=true;}
         if(Reminder!=BreakType.None&&breakUntil<=now){Reminder=BreakType.None;dirty=true;}

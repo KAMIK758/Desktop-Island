@@ -9,6 +9,15 @@ internal partial class Notch
         void Redraw()=>Each(n=>{n.Draw(false);n.UpdateLayout();});
         bool Every(Func<Notch,bool> test)=>members.All(test);
         bool ColorIs(LightKind k)=>Every(n=>n.glint.Kind==k);
+        static IEnumerable<string> VisibleLines(DependencyObject node){
+            if(node is System.Windows.Controls.TextBlock line)yield return line.Text;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                foreach(var label in VisibleLines(VisualTreeHelper.GetChild(node,i)))yield return label;
+        }
+        bool Leads(string first,string earlier)=>Every(n=>{
+            var lines=VisibleLines(n.notices).ToList();
+            return lines.IndexOf(first)>=0&&lines.IndexOf(first)<lines.IndexOf(earlier);
+        });
         Assert(edgeWatch.Interval.TotalMilliseconds==25&&tick.Interval.TotalMilliseconds==400&&hover.Interval.TotalMilliseconds==100,
             "Fixed 25 ms edge, 400 ms maintenance and 100 ms hover");
         var idle=work with{Status="暂无任务",Titles=[]};
@@ -37,29 +46,62 @@ internal partial class Notch
         logic.DismissBreak(BreakType.Stretch);logic.Remind(BreakType.Water,Now);Redraw();
         Assert(ColorIs(LightKind.Wellness),"Water warm yellow");
         Notify("倒计时结束","",3);Redraw();hues.Add(glint.HueColor);
-        Assert(ColorIs(LightKind.Timer),"Countdown coral above reminders");
+        Assert(ColorIs(LightKind.Timer),"New countdown takes over an older reminder");
         logic.Chat("QQ · 测试","测试",Now);Redraw();hues.Add(glint.HueColor);
-        Assert(ColorIs(LightKind.Notification),"Chat green overrides countdown and waiting");
+        Assert(ColorIs(LightKind.Notification),"New chat takes over an older countdown");
         logic.Clear();ApplyCodex(work);Redraw();hues.Add(glint.HueColor);
         ApplyCodex(idle);Notify("普通通知","提示",2);Redraw();
         Assert(ColorIs(LightKind.Off),"Ordinary notification has no completion pulses");
         logic.Clear();
         Notify("微信 · 测试","提示",0);Notify("Codex 已回复","示例任务",4);Redraw();
-        Assert(ColorIs(LightKind.Notification)&&logic.CompletionUntil==0&&logic.CompletionDueBy>Now,"Green holds both flashes until the rim is free");
-        logic.Expire(Now+5100);Redraw();
-        Assert(ColorIs(LightKind.Notification)&&logic.TaskDone==null,"Pending chat protects a deferred blue signal after the reply card");
-        Acknowledge(ChatApp.WeChat);Redraw();
-        Assert(ColorIs(LightKind.Completed)&&logic.CompletionDueBy==0&&logic.CompletionUntil>Now,"Acknowledge starts a shared two-flash sequence");
+        Assert(ColorIs(LightKind.Completed)&&logic.CompletionUntil>Now&&Leads("Codex 已回复","测试"),
+            "Newest completion immediately leads active WeChat on both displays");
         Assert(Logic.CompletionMs==3600,"Two slower pulses occupy 3.6 seconds");
+        var blueEnd=logic.CompletionUntil;
+        Notify("QQ · 测试二","提示",0);Redraw();
+        Assert(ColorIs(LightKind.Notification)&&Leads("测试二","Codex 已回复"),"A later QQ card takes over blue immediately");
+        Acknowledge(ChatApp.QQ);Redraw();
+        Assert(ColorIs(LightKind.Completed)&&logic.CompletionUntil==blueEnd,"Quick acknowledgement keeps the same blue deadline");
         logic.Expire(Now+1800);Redraw();
         Assert(ColorIs(LightKind.Completed),"Second half of the signal is still reserved");
-        logic.Expire(Now+Logic.CompletionMs+100);Redraw();
-        Assert(ColorIs(LightKind.Off)&&logic.CompletionUntil==0,"Deferred finish cannot repeat");
-        logic.Clear();Notify("微信 · 测试","提示",0);Notify("Codex 已回复","示例任务",4);
-        logic.Expire(Now+31000);Acknowledge(ChatApp.WeChat);Redraw();
-        Assert(ColorIs(LightKind.Off)&&logic.CompletionDueBy==0,"No late pulse beyond the 30-second window");
+        logic.Expire(Now+4200);Redraw();
+        Assert(ColorIs(LightKind.Notification)&&logic.CompletionUntil==0,"Earlier chat returns after the newer completion card");
+        logic.Expire(Now+5100);Redraw();
+        Assert(logic.Pending.Contains(ChatApp.WeChat)&&ColorIs(LightKind.Notification),"Unread marker survives a newer event");
+        ApplyCodex(waiting);Redraw();
+        Assert(ColorIs(LightKind.Waiting),"New orange prompt takes over an unread chat");
+        logic.Expire(Now+4100);Redraw();
+        Assert(ColorIs(LightKind.Waiting),"Newer unresolved prompt stays orange after the card closes");
+        ApplyCodex(idle);Redraw();
+        Assert(ColorIs(LightKind.Notification),"Older unread indicator resumes after input clears");
+        Notify("Codex 已回复","示例任务",4);Redraw();
+        Assert(ColorIs(LightKind.Completed),"Pending chat never delays a new pair of flashes");
+        logic.Expire(Now+5100);Redraw();Acknowledge(ChatApp.WeChat);Redraw();
+        Assert(ColorIs(LightKind.Off)&&logic.CompletionUntil==0,"Reading a chat never replays expired blue");
+        foreach(bool capsule in new[]{false,true}){
+            prefs.Floating=capsule;
+            logic.Clear();
+            var instant=Now;
+            logic.Chat("QQ · 前一条","正文",instant);logic.PauseChats(true,instant);
+            logic.Notify("倒计时结束","",3,instant);Redraw();
+            Assert(ColorIs(LightKind.Timer)&&Leads("倒计时结束","前一条"),"Same tick timer overtakes paused QQ, capsule="+capsule);
+            logic.Remind(BreakType.Water,instant);Redraw();
+            Assert(ColorIs(LightKind.Wellness)&&Leads("休息一下，喝点水","倒计时结束"),"New water reminder overtakes timer");
+            logic.Chat("QQ · 前一条","第二条",instant);Redraw();
+            Assert(ColorIs(LightKind.Notification)&&logic.Message?.Count==2&&Leads("前一条","休息一下，喝点水"),"Real merged chat becomes newest");
+            var old=logic.Chat("微信 · 有新消息","",instant,generic:true);
+            logic.Notify("Codex 已回复","完成",4,instant);
+            logic.Chat("微信 · 补充","正文",instant,replace:old);Redraw();
+            Assert(ColorIs(LightKind.Completed)&&Leads("Codex 已回复","补充"),"Late chat details keep original priority");
+            logic.Expire(instant+4400);Redraw();
+            Assert(ColorIs(LightKind.Notification)&&logic.Paused,"Paused chat restored on expiry");
+            logic.Opened(ChatApp.QQ);logic.Opened(ChatApp.WeChat);Redraw();
+            Assert(ColorIs(LightKind.Wellness),"Resume latest remaining wellness reminder");
+            logic.Expire(instant+9500);Redraw();
+            Assert(ColorIs(LightKind.Off),"No stale priority after all cards expire");
+        }
         logic.Clear();Notify("倒计时结束","",3);Notify("Codex 已回复","示例任务",4);Mute();Mute();Redraw();
-        Assert(ColorIs(LightKind.Off)&&logic.CompletionDueBy==0,"DND clears deferred flashes");
+        Assert(ColorIs(LightKind.Off)&&logic.CompletionUntil==0,"DND clears active flashes");
         logic.Clear();
         Notify("Codex 任务完成","测试",4);Redraw();hues.Add(glint.HueColor);
         Assert(ColorIs(LightKind.Completed)&&Every(n=>!n.glint.Moving)&&hues.Count==6,"Six distinct hues and static completion path");

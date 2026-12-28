@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.12](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.12) · 最新通知先显示
+
+- 新卡片按各屏共享的接收顺序排列，当前事件决定光带。
+- 旧消息的补充正文和界面重绘不会抢走新提醒的位置。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.12) · [与 v1.2.11 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.11...v1.2.12)
+
 ## [v1.2.11](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.11) · 同时查看两档额度
 
 - 常态优先显示有效的 5 小时额度，预览可同时显示短周期与周额度。

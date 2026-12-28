@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.2.11
+# 灵动岛 · Desktop Island v1.2.12
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 同时查看两档额度
+## 最新通知先显示
 
-- 常态优先显示有效的 5 小时额度，预览可同时显示短周期与周额度。
-- 增强完成光效。重启后尝试读取尚未过期的额度记录，并标明历史状态。
+- 新卡片按各屏共享的接收顺序排列，当前事件决定光带。
+- 旧消息的补充正文和界面重绘不会抢走新提醒的位置。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.11) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.12) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

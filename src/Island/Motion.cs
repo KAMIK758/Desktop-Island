@@ -21,20 +21,18 @@ internal partial class Notch
     bool PreviewingLight=>leader.previewLightUntil>Now;
     LightKind CurrentLight(){
         if(shape==Shape.Hidden)return LightKind.Off;
+        if(!logic.Quiet&&logic.Alerts){
+            var light=logic.CurrentCard.Light;
+            return light==LightKind.Completed&&logic.CompletionUntil<=Now?LightKind.Off:light;
+        }
         if(PreviewingLight)return LightKind.Notification;
         if(logic.Quiet)return LightKind.Off;
-        if(logic.HasChats)return LightKind.Notification;
-        if(logic.TimerDone!=null)return LightKind.Timer;
-        if(logic.Reminder!=BreakType.None)return LightKind.Wellness;
-        if(logic.CompletionUntil>Now||logic.CompletionDueBy>Now)return LightKind.Completed;
-        if(agent.NeedsInput)return LightKind.Waiting;
-        return agent.Working?LightKind.Codex:LightKind.Off;
+        return logic.IdleLight(agent.NeedsInput,agent.Working);
     }
     void SyncLight(bool transition=false){
         var kind=CurrentLight();
-        if(kind==LightKind.Completed&&logic.StartCompletion(Now))leader.Schedule();
         glint.Configure(kind,shape==Shape.Panel||prefs.Floating,prefs.LightLevel,Animate,Shoulder,transition,
-            kind==LightKind.Completed?logic.CompletionUntil:0,logic.CompletionIsReply);
+            kind==LightKind.Completed?logic.TaskDone!.Order:0,logic.CompletionIsReply,logic.CompletionUntil);
         if(!agent.Working||shape==Shape.Hidden||logic.Quiet)StopBreathing();
     }
     void PreviewLight(){

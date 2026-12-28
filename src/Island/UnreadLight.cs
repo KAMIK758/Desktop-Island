@@ -6,8 +6,6 @@ using System.Windows.Media.Animation;
 
 namespace Island;
 
-internal enum LightKind { Off, Notification, Codex, Waiting, Completed, Timer, Wellness }
-
 // A fixed, inset path is redrawn only when its geometry changes. Each pen advances
 // along this same contour. No screenshot, layout timer or per-frame path building.
 internal sealed class UnreadLight : FrameworkElement
@@ -61,7 +59,7 @@ internal sealed class UnreadLight : FrameworkElement
         sweepClock=null;
         if(focalPoint.HasAnimatedProperties)focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
-    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0,bool reply=false){
+    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0,bool reply=false,long end=0){
         bool colorChanged=Kind!=kind||pulseId!=eventId;
         pulseId=eventId;
         Kind=kind;
@@ -91,7 +89,14 @@ internal sealed class UnreadLight : FrameworkElement
             if(colorChanged||!animate){
                 BeginAnimation(OpacityProperty,null);
                 Opacity=animate?0:1;
-                if(animate)BeginAnimation(OpacityProperty,Pulses());
+                if(animate){
+                    // A brief interruption can reveal the same card again.
+                    // Resume its original timeline instead of flashing twice more.
+                    var pulses=Pulses();
+                    var elapsed=end==0?0:Math.Clamp(Environment.TickCount64-end+Logic.CompletionMs,0,Logic.CompletionMs);
+                    pulses.BeginTime=TimeSpan.FromMilliseconds(-elapsed);
+                    BeginAnimation(OpacityProperty,pulses);
+                }
             }
             return;
         }

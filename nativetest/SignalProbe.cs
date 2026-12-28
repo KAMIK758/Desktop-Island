@@ -149,6 +149,45 @@ static partial class Integration
         Yes(peers.All(w=>Contents(w).Contains("本周剩余 71%")),"Week-only change refreshes an open preview");
         foreach(var w in peers)Call(w,"Collapse");
         await Task.Delay(390);
+        await (Task)Call(win,"LoadApps")!;
+        var logic=Get(win,"logic");
+        object App(string name)=>Enum.Parse(assembly.GetType("Island.ChatApp")!,name);
+        bool FirstOnBoth(string title,string older)=>peers.All(w=>{
+            var text=Lines((DependencyObject)Get(w,"notices")).ToList();
+            return text.IndexOf(title)>=0&&text.IndexOf(title)<text.IndexOf(older);
+        });
+        void Chat(string title,string body)=>Call(win,"Notify",title,body,0);
+        void ClearNotices(){
+            Call(logic,"Clear");
+            foreach(var w in peers){Call(w,"Draw",false,false);w.UpdateLayout();}
+            Call(win,"Schedule");
+        }
+        // These are local UI events only. Acknowledge acts on the test model;
+        // it never activates the actual messaging applications.
+        Chat("微信 · 小林","图纸收到了。");
+        await Task.Delay(340);
+        Call(win,"Notify","Codex 已回复","装配图检查",4);
+        var deadline=(long)logic.GetType().GetProperty("CompletionUntil")!.GetValue(logic)!;
+        await ShowSample("priority-reply");
+        Yes(FirstOnBoth("Codex 已回复","小林")&&peers.All(w=>Lamp(w).EndsWith("已回复")&&BlueEdge(w,out _)),
+            "New blue rendered above open WeChat cards");
+        Chat("QQ · 设计小组","明天一起核对。");
+        await ShowSample("priority-chat");
+        Yes(FirstOnBoth("设计小组","Codex 已回复")&&peers.All(w=>Lamp(w).EndsWith("消息提醒")),
+            "Later QQ takes over first line and green rim");
+        // Reveal blue in the middle of its second crest. A restarted animation
+        // would still be completely dark 80 ms after this acknowledgement.
+        await Task.Delay((int)Math.Max(0,deadline-1250-Environment.TickCount64));
+        Call(win,"Acknowledge",App("QQ"));
+        foreach(var w in peers){Call(w,"Draw",false,false);w.UpdateLayout();}
+        await Task.Delay(85);
+        Yes(FirstOnBoth("Codex 已回复","小林")&&peers.All(w=>BlueEdge(w,out _)),
+            "Interrupted completion resumes inside its original second pulse");
+        Call(win,"Notify","倒计时结束","",3);
+        await ShowSample("priority-timer");
+        Yes(FirstOnBoth("倒计时结束","Codex 已回复")&&peers.All(w=>Lamp(w).EndsWith("倒计时结束")),
+            "Timer overrides completion and WeChat");
+        ClearNotices();
         foreach(var floating in new[]{true,false}){
             var style=floating?"capsule":"waterfall";
             string turn=floating?"one":"two";
@@ -179,6 +218,11 @@ static partial class Integration
                 $"UPDATE thread_turns SET status='completed',completed_at={stamp+3},final_agent_item_id='m{ordinal}';");
             await Poll(3);
             Yes(peers.All(p=>!Lamp(p).EndsWith("已回复")),style+" grace before the final reply");
+            string olderApp=floating?"WeChat":"QQ";
+            Chat(floating?"微信 · 小林":"QQ · 设计小组","测试提醒");
+            Call(logic,"Expire",Environment.TickCount64+5100);
+            foreach(var w in peers){Call(w,"Draw",false,false);w.UpdateLayout();}
+            Yes(peers.All(w=>Lamp(w).EndsWith("消息提醒")),style+" earlier pending "+olderApp);
             await Poll(6);
             Yes(peers.All(p=>Lamp(p).EndsWith("已回复")),style+" ordinary completed work uses the reply label");
             var lit=new bool[peers.Length];
@@ -216,9 +260,13 @@ static partial class Integration
                 delays.Add(k==shots.Count-1?2100:Math.Max(1,shots[k+1].Ms-shots[k].Ms));
             }
             File.WriteAllLines(Path.Combine(dir,"delays.txt"),delays.Select(k=>k.ToString()));
-            await Poll(9);
+            await Task.Delay(360);
+            Yes(peers.All(w=>Lamp(w).EndsWith("消息提醒")&&((UIElement)Get(w,"glint")).Visibility==Visibility.Visible),
+                style+" earlier unread resumes when completion card expires");
+            Call(win,"Acknowledge",App(olderApp));
+            await Poll(11);
             Yes(peers.All(p=>((UIElement)Get(p,"glint")).Visibility!=Visibility.Visible),style+" repeated read stays dark");
-            Call(Get(win,"logic"),"Clear");
+            ClearNotices();
         }
     }
 }

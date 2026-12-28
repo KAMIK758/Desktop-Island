@@ -67,7 +67,7 @@ internal partial class Notch
             // must still opt into keyboard focus before opening Win+V or a text box.
             if(!test&&opened&&!modal&&!dragging&&GetForegroundWindow()!=handle)FocusIsland();
         };
-        shell.MouseLeftButtonDown+=(_,e)=>{if(!opened){Open(logic.TaskDone?.Title==TipTitle?View.Messages:View.Home);e.Handled=true;}};
+        shell.MouseLeftButtonDown+=(_,e)=>{if(!opened){Open(logic.CurrentCard.Info?.Title==TipTitle?View.Messages:View.Home);e.Handled=true;}};
         shell.MouseRightButtonDown+=(_,e)=>{if(!opened){Open(View.Settings);e.Handled=true;}};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){Collapse();e.Handled=true;}};
         Deactivated+=(_,_)=>{if(!test&&!dragging&&!modal&&opened)Collapse();};
@@ -107,8 +107,8 @@ internal partial class Notch
             notices.Child=null;
             Resize(70,prefs.Floating?7:5,motion);return;
         }
-        // Keep a message under the pointer while the preview opens beneath it.
-        bool above=shape==Shape.Peek&&logic.Message!=null;
+        // Keep the newest notification in place while the preview opens beneath it.
+        bool above=shape==Shape.Peek&&logic.Alerts&&!logic.Quiet;
         if(above!=(content.Children[0]==notices)){
             content.Children.Remove(notices);content.Children.Insert(above?0:1,notices);
         }
@@ -177,6 +177,7 @@ internal partial class Notch
     }
     void Agent(CodexState s)
     {
+        if(this==leader&&s.Working&&!agent.Working)logic.WorkStarted();
         agent=s;
         if(SummaryVisible||(!opened&&!peek&&mode!=Mode.Music))Draw();
         else SyncLight(); // Music and unrelated panels still reflect work without rebuilding controls.
@@ -225,7 +226,7 @@ internal partial class Notch
         expiry.Stop();
         if(fallbackNotice!=null&&!logic.Messages.Contains(fallbackNotice))fallbackNotice=null;
         if(test&&!runAlertClock)return;
-        if(!logic.Alerts&&logic.CompletionUntil==0&&logic.CompletionDueBy==0)return;
+        if(!logic.Alerts&&logic.CompletionUntil==0)return;
         var earliest=logic.NextExpiry();
         if(earliest==long.MaxValue)return;
         expiry.Interval=TimeSpan.FromMilliseconds(Math.Max(10,earliest-Now));expiry.Start();
@@ -304,21 +305,17 @@ internal partial class Notch
     FrameworkElement NoticeList()
     {
         var p=Stack();p.Width=opened?FullWidth:330;
-        void LineBreak(){if(p.Children.Count>0)p.Children.Add(Divider());}
-        foreach(var msg in logic.Messages){LineBreak();p.Children.Add(MessageCard(msg,p.Width));}
-        if(logic.Reminder!=BreakType.None){LineBreak();p.Children.Add(BreakNotice());}
-        if(logic.TaskDone is {} t){
-            LineBreak();
-            bool reply=t.Title.EndsWith("已回复")||t.Title==TipTitle;
-            p.Children.Add(Row(Icon(reply?"\uE8F2":"\uE73E",16,Mint),Space(9),Text(t.Title+(t.Count>1?$" ×{t.Count}":""),13,Mint,true),Space(10),Text(t.Body,13,White,false,p.Width-153)));
-        }
-        if(logic.TimerDone!=null){
-            LineBreak();
-            p.Children.Add(Row(Icon("\uE916",17,Coral),Space(10),Text("倒计时结束",13,Coral,true)));
-        }
-        if(logic.Status is {} s){
-            LineBreak();
-            if(s.Title==WaitTitle){
+        foreach(var card in logic.OrderedCards()){
+            if(p.Children.Count>0)p.Children.Add(Divider());
+            if(card.Chat is {} msg){p.Children.Add(MessageCard(msg,p.Width));continue;}
+            if(card.Light==LightKind.Wellness){p.Children.Add(BreakNotice());continue;}
+            var s=card.Info!;
+            if(ReferenceEquals(s,logic.TaskDone)){
+                bool reply=s.Title.EndsWith("已回复")||s.Title==TipTitle;
+                p.Children.Add(Row(Icon(reply?"\uE8F2":"\uE73E",16,Mint),Space(9),Text(s.Title+(s.Count>1?$" ×{s.Count}":""),13,Mint,true),Space(10),Text(s.Body,13,White,false,p.Width-153)));
+            }else if(card.Light==LightKind.Timer){
+                p.Children.Add(Row(Icon("\uE916",17,Coral),Space(10),Text("倒计时结束",13,Coral,true)));
+            }else if(card.Light==LightKind.Waiting){
                 var hint=Row(Icon("\uE8BD",16,Amber),Space(10),Text(WaitTitle,13,Amber,true),Space(18),Text("打开 ChatGPT  ›",12,White));
                 p.Children.Add(Btn(hint,()=>ActivateShortcut(null),null,"打开 ChatGPT 处理请求",p.Width,30));
             }else p.Children.Add(Row(Icon(s.Title.Contains("静音")?"\uE74F":"\uE945",17,Mint),Space(10),Text(s.Title,13,White,true,p.Width-29)));
