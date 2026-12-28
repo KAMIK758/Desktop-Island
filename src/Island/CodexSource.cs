@@ -64,18 +64,23 @@ internal sealed class CodexSource : IDisposable
                     current = Unknown;
                 }
                 if (stop.IsCancellationRequested) break;
-                if (last == null || last.Running != current.Running || last.Quota != current.Quota ||
-                    last.QuotaDetail != current.QuotaDetail || last.Status != current.Status ||
-                    last.Connected != current.Connected || !last.Titles.SequenceEqual(current.Titles))
-                {
-                    last = current;
-                    Changed?.Invoke(current);
-                }
+                Publish(current);
                 await Task.Delay(current.Titles.Length > 0 ? 1200 : 2250, stop.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally { desktop?.Dispose(); }
+    }
+
+    private void Publish(CodexState current)
+    {
+        if (last == null || last.Running != current.Running || last.Quota != current.Quota ||
+            last.QuotaDetail != current.QuotaDetail || last.Status != current.Status ||
+            last.Connected != current.Connected || !last.Titles.SequenceEqual(current.Titles))
+        {
+            last = current;
+            Changed?.Invoke(current);
+        }
     }
 
     private DateTimeOffset? DesktopStarted()
@@ -222,7 +227,14 @@ internal sealed class CodexTracker
                           r.State is "waitingOnApproval" or "waitingOnUserInput";
             if (prompt && r.Turn.Length > 0 && !(currentGoal && goalDone))
             {
-                if (!stale) prompts.Add(r.Name);
+                if (!stale)
+                {
+                    prompts.Add(r.Name);
+                    // A user can answer and the same turn can finish between two
+                    // reads. Keep the observation even if there is no resumed poll.
+                    next[r.Thread] = new(r.Turn, currentGoal ? r.GoalId :
+                        observed ? seen!.Goal : "");
+                }
                 continue;
             }
             if (r.Waiting || r.GoalState is "paused" or "blocked" or "budgetLimited" or "budget_limited")

@@ -212,10 +212,11 @@ static partial class Integration
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(pointer||drops||still||hourly)Call(win,"PrepareDisplayCheck");
+            if(pointer||drops||still||hourly||args.Length==2&&args[1]=="--signals")Call(win,"PrepareDisplayCheck");
             win.Loaded+=async(_,_)=>{
                 try {
                     if(shortcuts)await ShortcutProbe(win,assembly,args[1]=="--activate-running");
+                    else if(args.Length==2&&args[1]=="--signals")await SignalProbe(win,assembly);
                     else if(args.Length==2&&args[1]=="--spring")await SpringProbe(win,assembly);
                     else if(hourly)await HourlyProbe(win,assembly);
                     else if(still)await StillProbe(win);else if(drops)await DropProbe(win);else if(pointer)await PointerProbe(win);else await Test(win,assembly);

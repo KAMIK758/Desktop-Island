@@ -82,9 +82,7 @@ internal partial class Notch : Window
         bridge.MusicChanged+=m=>Each(n=>n.Music(m));
         bridge.Message+=ReceiveMessage;
         bridge.SystemNotice+=s=>Notify(s,"",1);
-        codex.Changed+=s=>Ui(()=>ApplyCodex(s));
-        codex.Completed+=s=>Ui(()=>Notify("Codex 任务完成",s,4));
-        codex.Replied+=s=>Ui(()=>Notify("Codex 已回复",s,2));
+        ConnectCodex(codex);
         if(!test){SyncDisplays(true);Each(n=>n.PollDesktop());SetupFallback();}
         Draw(false);
         tick.Start();
@@ -95,6 +93,13 @@ internal partial class Notch : Window
         _=CheckStartup();
         if(prefs.Place!=null)_=RefreshWeather();
         if(!test&&!prefs.MessagesEnabled&&!prefs.MessageTipSeen&&!prefs.Dnd)_=OfferMessages();
+    }
+    void ConnectCodex(CodexSource source){
+        source.Changed+=s=>Ui(()=>ApplyCodex(s));
+        // The tracker emits Replied only for observed work with a final answer.
+        // Both terminal signals flash twice; only an explicit goal claims success.
+        source.Completed+=s=>Ui(()=>Notify("Codex 任务完成",s,4));
+        source.Replied+=s=>Ui(()=>Notify("Codex 已回复",s,4));
     }
     void Ui(Action work){if(!closing)Dispatcher.BeginInvoke(()=>{if(!closing)work();});}
     void StopHost()

@@ -175,6 +175,16 @@ internal sealed class Logic
     public Notice? Status,TaskDone,TimerDone;
     public long CompletionUntil {get;private set;}
     public const int CompletionMs=1500;
+    // One short-lived opportunity, shared by all displays. Higher-priority
+    // notices may hold the rim, but must not consume the two flashes unseen.
+    public long CompletionDueBy {get;private set;}
+    public bool CompletionIsReply {get;private set;}
+    public bool StartCompletion(long now){
+        if(CompletionDueBy<=now||Quiet||HasChats||TimerDone!=null||Reminder!=BreakType.None)return false;
+        CompletionDueBy=0;
+        CompletionUntil=now+CompletionMs;
+        return true;
+    }
     public BreakType Reminder {get;private set;}
     long breakUntil;
     public const int ChatDuration=5000;
@@ -188,11 +198,12 @@ internal sealed class Logic
     public bool HasChats=>messages.Count>0||pending.Count>0;
     public bool Alerts=>messages.Count>0||Status!=null||TaskDone!=null||TimerDone!=null||Reminder!=BreakType.None;
     public void ClearChats(){messages.Clear();pending.Clear();pausedAt=null;}
-    public void Clear(){ClearChats();Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=0;}
+    public void Clear(){ClearChats();Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=CompletionDueBy=0;CompletionIsReply=false;}
     public long NextExpiry(){
         var next=Math.Min(Status?.Until??long.MaxValue,TaskDone?.Until??long.MaxValue);
         if(TimerDone!=null)next=Math.Min(next,TimerDone.Until);
         if(CompletionUntil!=0)next=Math.Min(next,CompletionUntil);
+        if(CompletionDueBy!=0)next=Math.Min(next,CompletionDueBy);
         if(Reminder!=BreakType.None)next=Math.Min(next,breakUntil);
         if(!Paused)foreach(var c in messages)next=Math.Min(next,c.Until);
         return next;
@@ -241,7 +252,8 @@ internal sealed class Logic
         else if(channel==3)TimerDone=new(title,body,now+4000);
         else if(channel==4){
             TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
-            CompletionUntil=now+CompletionMs;
+            CompletionIsReply=title=="Codex 已回复";
+            CompletionUntil=0;CompletionDueBy=now+30000;
         }
         else if(channel==5)Status=new(title,body,now+4000);
         else TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
@@ -255,6 +267,7 @@ internal sealed class Logic
         }
         if(Status?.Until<=now){Status=null;dirty=true;}
         if(TimerDone?.Until<=now){TimerDone=null;dirty=true;}
+        if(CompletionDueBy>0&&CompletionDueBy<=now){CompletionDueBy=0;dirty=true;}
         if(CompletionUntil>0&&CompletionUntil<=now){CompletionUntil=0;dirty=true;}
         if(TaskDone?.Until<=now){TaskDone=null;dirty=true;}
         if(Reminder!=BreakType.None&&breakUntil<=now){Reminder=BreakType.None;dirty=true;}

@@ -224,7 +224,8 @@ internal partial class Notch
     {
         expiry.Stop();
         if(fallbackNotice!=null&&!logic.Messages.Contains(fallbackNotice))fallbackNotice=null;
-        if(!logic.Alerts||test&&!runAlertClock)return;
+        if(test&&!runAlertClock)return;
+        if(!logic.Alerts&&logic.CompletionUntil==0&&logic.CompletionDueBy==0)return;
         var earliest=logic.NextExpiry();
         if(earliest==long.MaxValue)return;
         expiry.Interval=TimeSpan.FromMilliseconds(Math.Max(10,earliest-Now));expiry.Start();

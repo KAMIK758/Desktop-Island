@@ -154,6 +154,12 @@ internal static class Synthetic
         var request=row with {Waiting=true};
         Assert(Observe(request).Status==CodexState.InputStatus,"flag explicit question");
         Assert(Observe(row with{Turn="new"}).Status=="正在执行","new turn clears unanswered prompt");
+        tracker.Clear();Observe(request);Observe(ended,1);
+        Assert(!Observe(ended,4).Events.Single().GoalFinished&&Observe(ended,8).Events.Count==0,"direct question to final answer without an intermediate poll");
+        tracker.Clear();Observe(request);Observe(ended with {State="interrupted"},1);
+        Assert(Observe(ended,4).Events.Count==0,"interruption forgets outstanding prompt");
+        tracker.Clear();Observe(request);Observe(ended with {Turn="other"},1);
+        Assert(Observe(ended with {Turn="other"},4).Events.Count==0,"pending input never transfers to a different turn");
         foreach (string flag in new[]{"waitingOnApproval","waitingOnUserInput"})
             Assert(Observe(row with {State=flag}).Status==CodexState.InputStatus, "explicit waiting status");
         foreach (var passive in new[]{row, row with{GoalState="paused"},row with{GoalState="blocked"},

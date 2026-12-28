@@ -59,7 +59,7 @@ internal sealed class UnreadLight : FrameworkElement
         sweepClock=null;
         if(focalPoint.HasAnimatedProperties)focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
-    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0){
+    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0,bool reply=false){
         bool colorChanged=Kind!=kind||pulseId!=eventId;
         pulseId=eventId;
         Kind=kind;
@@ -76,7 +76,7 @@ internal sealed class UnreadLight : FrameworkElement
         if(changed){
             var name=kind switch{
                 LightKind.Codex=>"Codex 工作中",LightKind.Waiting=>"Codex 等待你操作",
-                LightKind.Completed=>"Codex 任务完成",LightKind.Timer=>"倒计时结束",
+                LightKind.Completed=>reply?"Codex 已回复":"Codex 任务完成",LightKind.Timer=>"倒计时结束",
                 LightKind.Wellness=>"日常提醒",_=>"消息提醒"
             };
             AutomationProperties.SetName(this,(capsule?"胶囊跑马灯 · ":"瀑布跑马灯 · ")+name);

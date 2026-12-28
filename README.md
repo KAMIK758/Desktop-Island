@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.2.9
+# 灵动岛 · Desktop Island v1.2.10
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 天气预览更简洁
+## 补齐任务回复提醒
 
-- 悬停时只显示当前天气和气温，展开后在天气行查看逐小时降水。
-- 调整开合回弹，恢复固定频率的顶边检测和维护。
+- 已跟踪的工具任务收到最终答复后，用两次天蓝光提示。
+- 保留等待操作前的轮次记录，减少回答问题后直接完成时的漏报。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.9) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.10) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 
