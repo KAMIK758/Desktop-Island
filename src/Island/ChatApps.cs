@@ -225,6 +225,7 @@ internal partial class Notch
         }
         var icon=ChatIcon(m.App,34);icon.VerticalAlignment=VerticalAlignment.Top;
         var b=Btn(Row(icon,Space(12),inner),()=>OpenChat(m.App),null,"打开"+m.AppName,width,double.NaN);
+        b.Tag="LiveChatNotice";
         b.Padding=new Thickness(3,3,3,4);
         b.ToolTip=null;
         WireChat(b,m.App,true);

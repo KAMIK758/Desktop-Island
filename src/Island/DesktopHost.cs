@@ -165,7 +165,11 @@ internal partial class Notch : Window
         if(!initialized||closing||modal||dragging||receivingDrop)return;
         if(opened){
             bool pressed=MouseDownAnywhere();
-            if(!outsideDown&&pressed&&!PointerOnPanel())Collapse();
+            if(!outsideDown&&pressed&&!PanelBusy&&!PointerOnPanel())Collapse();
+            if(opened&&HoverEnabled&&!leader.edgeWatch.IsEnabled){
+                TrackPanelPointer(PointerOnPanel());
+                leader.UpdateEdgeWatch();
+            }
             outsideDown=pressed;
             if(opened)return;
         }

@@ -72,6 +72,20 @@ internal partial class Notch
         Background=new SolidColorBrush(Color.FromArgb(1,0,0,0)),Cursor=Cursors.Hand
     };
     readonly DispatcherTimer edgeWatch=new(){Interval=TimeSpan.FromMilliseconds(25)};
+    readonly DispatcherTimer panelLeave=new(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(1500)};
+    bool panelVisited;
+    bool PanelBusy=>modal||dragging||receivingDrop||scrubbing||surface.IsMouseCaptureWithin;
+    void ResetPanelLeave(){
+        panelLeave.Stop();
+        panelVisited=false;
+    }
+    void TrackPanelPointer(bool inside){
+        // A tray command can open the panel while the mouse is still across the
+        // desktop. Start counting only after an actual visit, once per exit.
+        if(inside)panelVisited=true;
+        if(inside||PanelBusy)panelLeave.Stop();
+        else if(panelVisited&&!panelLeave.IsEnabled)panelLeave.Start();
+    }
     double topWidth;
     // Work in the current monitor's DIPs. Use recent motion only. Crossing
     // the edge at speed must not penalize a pointer already at rest.
@@ -117,6 +131,7 @@ internal partial class Notch
     }
     void ChangeHover(bool inside){
         if(!HoverEnabled)return;
+        if(opened){TrackPanelPointer(inside);return;}
         if(inside){
             leave.Stop();
             if(!opened&&!peek&&!hover.IsEnabled&&!MouseDownAnywhere()){
@@ -129,13 +144,22 @@ internal partial class Notch
         }
     }
     void SetupHover(){
+        panelLeave.Tick+=(_,_)=>{
+            panelLeave.Stop();
+            if(!opened||closing||PanelBusy||PointerOnPanel())return;
+            Collapse();
+        };
         if(leader==this)edgeWatch.Tick+=(_,_)=>{
             SetDropButton(MouseDownAnywhere()&&!members.Any(n=>n.dragging||n.moving));
             var p=Forms.Cursor.Position;
             foreach(var n in members){
                 if(n.closing)continue;
                 n.SampleApproach(p);
-                if(n.EdgeActive)n.ChangeHover(n.surface.IsMouseOver||n.OverEdge(p));
+                if(n.opened&&n.HoverEnabled){
+                    // The animated outline can move past a stationary pointer.
+                    // Use the same per-monitor hit test as native clicks.
+                    n.TrackPanelPointer(n.PointerOnPanel(p));
+                }else if(n.EdgeActive)n.ChangeHover(n.surface.IsMouseOver||n.OverEdge(p));
             }
             UpdateEdgeWatch();
         };

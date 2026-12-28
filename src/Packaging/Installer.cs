@@ -17,7 +17,7 @@ using System.Xml;
 
 [assembly: AssemblyTitle("灵动岛安装程序")]
 [assembly: AssemblyProduct("灵动岛")]
-[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.3.3.0")]
 
 internal static class Installer
 {

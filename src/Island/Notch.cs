@@ -82,7 +82,7 @@ internal partial class Notch
         tick.Tick+=(_,_)=>Tick();
         expiry.Tick+=(_,_)=>{expiry.Stop();SyncMessagePause();if(logic.Expire(Now))Each(n=>n.Draw(true,true));Schedule();};
         SourceInitialized+=(_,_)=>StartHost();
-        Closed+=(_,_)=>{leave.Stop();StopHost();};
+        Closed+=(_,_)=>{leave.Stop();ResetPanelLeave();StopHost();};
     }
     void Draw(bool motion=true,bool alertsOnly=false)
     {
@@ -153,6 +153,8 @@ internal partial class Notch
         if(closing)return;
         Each(n=>{if(n!=this&&n.opened&&!n.modal&&!n.dragging)n.CollapseCore(false);});
         opened=true;peek=false;hover.Stop();leave.Stop();
+        ResetPanelLeave();
+        panelVisited=surface.IsMouseOver;
         if(!test)FocusIsland();
         Go(which);
     }
@@ -175,6 +177,7 @@ internal partial class Notch
     void CollapseCore(bool restore)
     {
         opened=false;dragOpen=receivingDrop=false;peek=false;hover.Stop();leave.Stop();
+        ResetPanelLeave();
         ResetClipboard();
         if(!test){
             SetStyle(handle,-20,GetStyle(handle,-20)|0x08000000);

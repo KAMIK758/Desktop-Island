@@ -208,14 +208,16 @@ static partial class Integration
             bool still=args.Length==2&&args[1]=="--still";
             bool drops=args.Length==2&&args[1]=="--drop-probe";
             bool hourly=args.Length==2&&args[1]=="--hourly";
+            bool panel=args.Length==2&&args[1] is "--panel" or "--panel-waterfall";
             bool shortcuts=args.Length==2&&args[1] is "--lookup" or "--activate-running";
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist")Call(win,"PrepareDisplayCheck");
+            if(panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist")Call(win,"PrepareDisplayCheck");
             win.Loaded+=async(_,_)=>{
                 try {
-                    if(shortcuts)await ShortcutProbe(win,assembly,args[1]=="--activate-running");
+                    if(panel)await PanelProbe(win,assembly,args[1]=="--panel");
+                    else if(shortcuts)await ShortcutProbe(win,assembly,args[1]=="--activate-running");
                     else if(args.Length==2&&args[1]=="--signals")await SignalProbe(win,assembly);
                     else if(args.Length==2&&args[1] is "--cadence" or "--idle-cadence" or "--coexist")await CadenceProbe(win,assembly,args[1]=="--coexist",args[1]=="--idle-cadence");
                     else if(args.Length==2&&args[1]=="--spring")await SpringProbe(win,assembly);

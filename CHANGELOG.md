@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.3.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.3) · 移出后自动收回
+
+- 展开后指针离开 1.5 秒自动收回。移回取消，文件拖放和进度拖动等操作期间暂停。
+- 去掉聊天卡片按下和悬停时的浅色背景，保留整行点击范围。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.3.3) · [与 v1.3.2 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.3.2...v1.3.3)
+
 ## [v1.3.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.2) · 精简任务面板
 
 - 移除重复的额度与记录行，保留右上角摘要和详细提示。

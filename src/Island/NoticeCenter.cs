@@ -58,6 +58,7 @@ internal partial class Notch
         FrameworkElement icon=AlertSymbol(item.Light,item.Chat?.App,25);
         if(item.Chat is {} chat){
             var b=Btn(icon,()=>OpenChat(chat.App),null,"打开"+chat.AppName,27,27);
+            b.Tag="LiveChatNotice";
             b.ToolTip=null;WireChat(b,chat.App,false);
             icon=b;
         }

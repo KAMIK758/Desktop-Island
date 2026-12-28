@@ -46,8 +46,8 @@ internal partial class Notch
     }
     bool InDropGap(Point p)=>dropBridge.Visibility==Visibility.Visible&&MayBridgeDrop&&
         p.Y>=0&&p.Y<CapsuleGap&&Math.Abs(p.X-ActualWidth/2)<dropBridge.Width/2;
-    bool PointerOnPanel(){
-        var p=Forms.Cursor.Position;
+    bool PointerOnPanel()=>PointerOnPanel(Forms.Cursor.Position);
+    bool PointerOnPanel(System.Drawing.Point p){
         var local=PointFromScreen(new Point(p.X,p.Y));
         return OnIsland(local)||InDropGap(local);
     }
@@ -66,7 +66,7 @@ internal partial class Notch
         if(receivingDrop)return;
         receivingDrop=true;
         dragOpen=!opened;
-        hover.Stop();leave.Stop();peek=false;
+        hover.Stop();leave.Stop();panelLeave.Stop();peek=false;
         if(!opened||view!=View.Shelf){
             opened=true;Go(View.Shelf);
         }else Draw();
