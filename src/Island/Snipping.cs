@@ -8,8 +8,9 @@ namespace Island;
 internal partial class Notch
 {
     bool snipping;
-    RegionSnip? selection;
-    internal Func<Task<bool>>? snipTest=null;
+    CancellationTokenSource? selection;
+    internal Func<Uri,string,Task<bool>>? snipTest=null;
+    internal Func<bool>? snipOverlayTest=null;
 
     FrameworkElement PreviewTemperature(Reading reading,double size)=>
         Row(Temperature(reading,size),Space(8),SnipButton());
@@ -27,7 +28,7 @@ internal partial class Notch
         var button=Btn(mark,BeginSnip,Muted,null,32,30);
         button.IsTabStop=button.Focusable=false;
         ToolTipService.SetIsEnabled(button,false);
-        AutomationProperties.SetName(button,"框选截屏");
+        AutomationProperties.SetName(button,"Windows 截图工具");
         AutomationProperties.SetAutomationId(button,"RegionSnip");
         return React(button,mark);
     }
@@ -35,9 +36,11 @@ internal partial class Notch
     async void BeginSnip(){
         var host=leader;
         if(closing||host.closing||host.snipping||!peek||shape!=Shape.Peek||opened||
-           (test&&host.snipTest==null)||host.members.Any(n=>n.modal||n.dragging||n.receivingDrop||n.scrubbing))return;
+           (test&&(host.snipTest==null||host.snipOverlayTest==null))||
+           host.members.Any(n=>n.modal||n.dragging||n.receivingDrop||n.scrubbing))return;
         var windows=host.members.Where(n=>n.IsVisible&&!n.closing).ToArray();
         host.snipping=true;
+        using var request=host.selection=new CancellationTokenSource();
         bool failed=false;
         try{
             host.edgeWatch.Stop();
@@ -46,15 +49,12 @@ internal partial class Notch
                 n.Hide();
                 n.CollapseCore(false);
             }
-            // Let the entire island (including shadows and the second screen)
-            // leave the composition tree before acquiring any screen pixels.
+            // Hand the clean desktop to Windows only after all the islands
+            // and their shadows have left the composition tree.
             await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Render);
             if(host.closing)return;
-            if(test)await host.snipTest!();
-            else{
-                host.selection=new RegionSnip();
-                await host.selection.Run();
-            }
+            failed=!await host.StartWindowsSnip(handle,request.Token);
+        }catch(OperationCanceledException)when(request.IsCancellationRequested){
         }catch(Exception){
             failed=true;
         }finally{
@@ -70,7 +70,7 @@ internal partial class Notch
                 if(!test)host.SyncDisplays(false);
                 host.UpdateEdgeWatch();
                 host.SyncMessagePause();
-                if(failed)host.Notify("截屏未能复制，请重试","",1);
+                if(failed)host.Notify("无法打开 Windows 截图工具，请检查是否已安装","",1);
             }
         }
     }

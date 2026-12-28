@@ -7,13 +7,11 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using D=System.Drawing;
 
 static partial class Integration
 {
-    // Synthetic inputs and in-memory copy targets. Never read desktop pixels
-    // or the actual clipboard in the regular regression suite.
+    // Fake only the Windows launcher and the lifetime of the external overlay.
+    // No real hotkey, screen capture, desktop pixels or clipboard access here.
     static async Task SnipProbe(Window main,Assembly assembly){
         await Task.Delay(210);
         var prefs=Get(main,"prefs");
@@ -21,7 +19,6 @@ static partial class Integration
         void Pref(string name,object? v)=>prefs.GetType().GetProperty(name)!.SetValue(prefs,v);
         void Set(Window n,string key,object value)=>n.GetType().GetField(key,Access)!.SetValue(n,value);
         object New(string name,params object?[] values)=>Activator.CreateInstance(assembly.GetType("Island."+name,true)!,values)!;
-        object Static(string type,string key,params object[] args)=>assembly.GetType("Island."+type,true)!.GetMethod(key,BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static)!.Invoke(null,args)!;
         var city=((Array)assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null)!).GetValue(0)!;
         var weather=New("Reading",city,DateTimeOffset.Now,2,-16,true);
         var idle=New("CodexState",true,"本周剩余 84%","","暂无任务",Array.Empty<string>(),true);
@@ -59,7 +56,7 @@ static partial class Integration
                     var bound=Box(button);
                     var center=Middle(bound);
                     bool Hit(Point p)=>n.InputHitTest(p) is DependencyObject obj&&(obj==button||button.IsAncestorOf(obj))&&(bool)Call(n,"OverInteractiveArea",p)!;
-                    Verify(AutomationProperties.GetName(button).Contains("截")&&button.ToolTip==null&&bound.Width>=29&&bound.Height>=26,key+" accessible button without tip");
+                    Verify(AutomationProperties.GetName(button)=="Windows 截图工具"&&button.ToolTip==null&&!ToolTipService.GetIsEnabled(button)&&bound.Width>=29&&bound.Height>=26,key+" accessible Windows snipping button without tip");
                     Verify(Hit(center)&&Hit(center+new Vector(-12,0))&&Hit(center+new Vector(12,0))&&Hit(center+new Vector(0,-10))&&Hit(center+new Vector(0,10)),key+" padded hit area");
                     Verify(Box(page).Contains(bound)&&Math.Abs(Box(page).Right-bound.Right-20)<2,key+" aligned to preview's right inset");
                     if(valid){
@@ -76,10 +73,16 @@ static partial class Integration
             }
             Pref("Floating",true);Prepare(true,false,true);
             if(Find() is {} trigger){
+                Yes(assembly.GetType("Island.SnipSurface")==null&&assembly.GetType("Island.RegionSnip")==null,
+                    "no private snipping surface, screen capture or private clipboard pipeline");
                 int calls=0;
                 var gate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                Set(main,"snipTest",new Func<Task<bool>>(()=>{
+                bool external=true;
+                Set(main,"snipOverlayTest",new Func<bool>(()=>external));
+                Set(main,"snipTest",new Func<Uri,string,Task<bool>>((uri,family)=>{
                     calls++;
+                    Verify(uri.OriginalString=="ms-screenclip:"&&family=="Microsoft.ScreenSketch_8wekyb3d8bbwe",
+                        dpi+" directly targets Windows screen snipping without file, callback or app picker");
                     Verify(peers.All(p=>!p.IsVisible),dpi+" every island hidden before capture");
                     return gate.Task;
                 }));
@@ -87,38 +90,37 @@ static partial class Integration
                 await Task.Delay(90);
                 trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Verify(calls==1&&peers.All(p=>!p.IsVisible),dpi+" one snip at a time");
-                gate.SetResult(false);
+                gate.SetResult(true);
+                await Task.Delay(240);
+                Verify(peers.All(p=>!p.IsVisible),dpi+" stay hidden while Windows is choosing a region");
+                external=false;
+                await Task.Delay(33);external=true;
+                await Task.Delay(135);
+                Verify(peers.All(p=>!p.IsVisible),dpi+" no flash during a transient monitor hand-off");
+                external=false;
                 await Task.Delay(330);
-                Verify(peers.All(p=>p.IsVisible&&!(bool)Get(p,"opened")&&!(bool)Get(p,"peek")),dpi+" cancellation returns both collapsed islands");
+                Verify(peers.All(p=>p.IsVisible&&!(bool)Get(p,"opened")&&!(bool)Get(p,"peek")),dpi+" cancellation or completion restores both collapsed islands");
             }
         }
         if(failures.Count>0)throw new Exception(string.Join(" / ",failures.Distinct().Take(4)));
-        var extent=new D.Rectangle(-1920,0,3840,1080);
-        D.Rectangle BoxAt(int x1,int y1,int x2,int y2)=>(D.Rectangle)Static("RegionSnip","Crop",extent,new D.Point(x1,y1),new D.Point(x2,y2));
-        Yes(BoxAt(-1790,100,-1760,132)==new D.Rectangle(130,100,30,32),"negative screen origin to native bitmap coordinates");
-        Yes(BoxAt(520,340,120,50)==new D.Rectangle(2040,50,400,290),"up-left drag");
-        Yes(BoxAt(-115,611,283,95)==new D.Rectangle(1805,95,398,516),"cross-display selection without DPI multiplication");
-        Yes(BoxAt(102,103,102,103).IsEmpty&&BoxAt(102,0,102,57).IsEmpty,"empty input cancels");
-        Yes(BoxAt(-4000,-500,3000,3000)==new D.Rectangle(0,0,3840,1080),"limits pinned to screen bounds");
-        var vertical=new D.Rectangle(-280,-1080,2200,2160);
-        Yes((D.Rectangle)Static("RegionSnip","Crop",vertical,new D.Point(4,-15),new D.Point(-26,14))==new D.Rectangle(254,1065,30,29),"secondary above primary");
-        using var pixelGrid=new D.Bitmap(58,37,D.Imaging.PixelFormat.Format32bppRgb);
-        for(int y=0;y<pixelGrid.Height;y++)for(int x=0;x<pixelGrid.Width;x++)pixelGrid.SetPixel(x,y,D.Color.FromArgb(x+37,y+64,x+y+81));
-        var rect=new D.Rectangle(4,2,31,17);
-        var data=(DataObject)Static("RegionSnip","ImageData",pixelGrid,rect);
-        var bmp=data.GetImage();
-        Yes(bmp!=null&&bmp.PixelWidth==31&&bmp.PixelHeight==17,"bitmap paste payload has exact selected dimensions");
-        var png=(System.IO.Stream)data.GetData("PNG",false)!;
-        var decoded=BitmapFrame.Create(png,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
-        var rgba=new FormatConvertedBitmap(decoded,PixelFormats.Bgra32,null,0);
-        var bytes=new byte[rect.Width*rect.Height*4];rgba.CopyPixels(bytes,rect.Width*4,0);
-        bool exact=true;
-        for(int y=0;y<rect.Height;y++)for(int x=0;x<rect.Width;x++){
-            int p=4*(y*rect.Width+x);var col=pixelGrid.GetPixel(x+rect.X,y+rect.Y);
-            exact&=bytes[p]==col.B&&bytes[p+1]==col.G&&bytes[p+2]==col.R&&bytes[p+3]==255;
-        }
-        Yes(exact,"PNG contains only selected pixels, no selection tint, no transparent black");
-        Yes(!data.GetFileDropList().Cast<string>().Any(),"no temporary screenshot path");
+        var guard=assembly.GetType("Island.SnipWatch",true)!;
+        object NewWatch()=>Activator.CreateInstance(guard,true)!;
+        bool Wait(object watch,long now,bool showing)=>(bool)guard.GetMethod("Wait",Access)!.Invoke(watch,new object[]{now,showing})!;
+        var slow=NewWatch();
+        Yes(Wait(slow,0,false)&&Wait(slow,1650,false)&&Wait(slow,2820,true),"cold launch allowed before first overlay");
+        Yes(Wait(slow,24990,true)&&Wait(slow,81000,true),"long user selection is not a fixed hide timer");
+        Yes(Wait(slow,81055,false)&&Wait(slow,81112,true),"transient gap does not flash the island");
+        Yes(Wait(slow,81164,false)&&!Wait(slow,81390,false),"overlay dismissal releases island");
+        var missing=NewWatch();
+        Yes(Wait(missing,0,false)&&!Wait(missing,9000,false),"no indefinite hiding if a protocol handler returns with no overlay");
+        var failure=peers[0];
+        Set(failure,"peek",true);
+        Call(failure,"Draw",false,false);failure.UpdateLayout();
+        var originalButton=Nodes((Border)Get(failure,"page")).OfType<Button>().Single(b=>AutomationProperties.GetAutomationId(b)=="RegionSnip");
+        Set(main,"snipTest",new Func<Uri,string,Task<bool>>((_,_)=>Task.FromResult(false)));
+        originalButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(200);
+        Yes(peers.All(p=>p.IsVisible)&&!(bool)Get(main,"snipping"),"launch failure restores all islands and unlocks capture");
         // Sample the same time curve independently of the test machine's
         // actual refresh rate. Lagged frames must not cause a hard launch.
         var axis=assembly.GetType("Island.Notch+SpringAxis",true)!;

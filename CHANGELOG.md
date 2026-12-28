@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.4.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.2) · 切换至系统截图工具
+
+- 截图按钮调用 Windows 原生截图栏，由系统管理模式、复制和自动保存。
+- 开始时同步隐藏各屏灵动岛，取消或完成后恢复。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.4.2) · [与 v1.4.1 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.4.1...v1.4.2)
+
 ## [v1.4.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.1) · 框选截图
 
 - 天气行加入截图键，开始框选前隐藏各屏灵动岛，松开后把选区复制到剪贴板。
