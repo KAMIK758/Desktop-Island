@@ -20,7 +20,10 @@ internal partial class Notch
             protected override HitTestResult? HitTestCore(PointHitTestParameters p)=>
                 owner.Contains(p.HitPoint)?new PointHitTestResult(this,p.HitPoint):null;
         }
-        enum Mode { Empty,Mic,Camera,Both,Menu }
+        // The three low bits are stable icon slots. In preview the two
+        // controls are present even when capture is idle.
+        [Flags] enum Mode { Empty=0, Mic=1, Camera=2, Location=4, Menu=8 }
+        static bool Previewing(Mode m)=>(m&Mode.Menu)!=0;
         const double ButtonSize=40;
         readonly Art art;
         readonly Button mic=new(),cam=new();
@@ -32,6 +35,8 @@ internal partial class Notch
         double edge,top,height,shown;
         internal Rect Near {get;private set;}=Rect.Empty;
         internal Rect Far {get;private set;}=Rect.Empty;
+        internal Rect Third {get;private set;}=Rect.Empty;
+        internal Rect LocationIcon {get;private set;}=Rect.Empty;
         internal Rect MicIcon {get;private set;}=Rect.Empty;
         internal Rect CamIcon {get;private set;}=Rect.Empty;
         internal bool MicCross=>status.Input.Off;
@@ -59,7 +64,7 @@ internal partial class Notch
             ToolTipService.SetIsEnabled(button,false);
             button.Click+=(_,e)=>{
                 e.Handled=true;
-                if(button.IsHitTestVisible&&button.IsEnabled&&mode==Mode.Menu)Request?.Invoke(camera);
+                if(button.IsHitTestVisible&&button.IsEnabled&&Previewing(mode))Request?.Invoke(camera);
             };
             button.MouseEnter+=(_,_)=>Feedback(camera,1,126);
             button.MouseLeave+=(_,_)=>Feedback(camera,0,154);
@@ -85,17 +90,16 @@ internal partial class Notch
             target.IsEnabled=state.CanChange&&!busy;
         }
 
-        // The second sensor only extends the right cap, leaving the left,
-        // top and bottom exactly where a single-device indicator sits.
-        // x, radius, x2, radius2, mic size, cam size, menu, extra width
-        static readonly double[][] poses=[
-            [-9,0,-9,0,0,0,0,0],
-            [25,16,25,0,17.5,0,0,0],
-            [25,16,25,0,0,17.5,0,0],
-            [25,16,47,0,15.5,15.5,0,22],
-            [30,20,77,20,20,20,1,0]
-        ];
-        const int X=0,R=1,X2=2,R2=3,MicSize=4,CamSize=5,Menu=6,Extra=7;
+        // Animate the presence of each symbol. Layout is computed from
+        // these continuous weights, so no icon needs a discrete slot swap.
+        const int X=0,R=1,Mic=2,Cam=3,Loc=4,Menu=5;
+        static double[] Pose(Mode slots){
+            bool menu=Previewing(slots);
+            return [slots==Mode.Empty?-9:menu?30:25,slots==Mode.Empty?0:menu?20:16,
+                (slots&Mode.Mic)!=0?1:0,(slots&Mode.Camera)!=0?1:0,
+                (slots&Mode.Location)!=0?1:0,menu?1:0];
+        }
+        static readonly double[][] poses=Enumerable.Range(0,16).Select(i=>Pose((Mode)i)).ToArray();
         readonly double[] live=(double[])poses[0].Clone();
         readonly SpringAxis[] axes=new SpringAxis[poses[0].Length];
         double progress=1;
@@ -125,8 +129,10 @@ internal partial class Notch
         }
         internal void Show(PrivacyState state,bool peek,bool normal,bool micBusy,bool camBusy,bool animate){
             if(stopped)return;
-            var next=peek?Mode.Menu:!normal?Mode.Empty:(state.Input.Active,state.Camera.Active) switch {
-                (true,true)=>Mode.Both,(true,false)=>Mode.Mic,(false,true)=>Mode.Camera,_=>Mode.Empty};
+            var next=peek?Mode.Menu|Mode.Mic|Mode.Camera:!normal?Mode.Empty:
+                (state.Input.Active?Mode.Mic:0)|(state.Camera.Active?Mode.Camera:0);
+            if((normal||peek)&&state.LocationActive)next|=Mode.Location;
+            bool preview=Previewing(next);
             if(state!=status||inputBusy!=micBusy||cameraBusy!=camBusy||next!=mode||!animate){
                 var old=status;
                 status=state;inputBusy=micBusy;cameraBusy=camBusy;
@@ -136,7 +142,8 @@ internal partial class Notch
                 if(old.Camera.Off!=CamCross||!animate)Tint(CamBlock,CamCross?1:0,165,animate);
                 if(old.Input.Active!=state.Input.Active||!animate)Tint(MicUse,state.Input.Active?1:0,146,animate);
                 if(old.Camera.Active!=state.Camera.Active||!animate)Tint(CamUse,state.Camera.Active?1:0,146,animate);
-                if(next!=Mode.Menu){
+                AutomationProperties.SetName(art,(next&Mode.Location)!=0?"正在使用定位":"");
+                if(!preview){
                     Tint(MicHover,0,115,animate);Tint(CamHover,0,115,animate);
                 }
             }
@@ -146,14 +153,21 @@ internal partial class Notch
                 BeginAnimation(ProgressProperty,null);
                 MoveTo(1);return;
             }
-            int ms=next==Mode.Menu?362:next==Mode.Empty?281:before==Mode.Menu?316:before==Mode.Empty?331:258;
+            bool wasPreview=Previewing(before);
+            int ms=next==Mode.Empty?282:preview&&!wasPreview?368:wasPreview&&!preview?324:
+                before==Mode.Empty?340:preview?247:274;
             var dest=poses[(int)mode];
             for(int i=0;i<axes.Length;i++){
                 double delta=Math.Abs(dest[i]-live[i]);
-                bool far=i is X2 or R2 or CamSize;
-                double delay=next==Mode.Menu?(far?.083:0):before==Mode.Menu&&!far?.043:0;
-                double bump=i==Menu||next==Mode.Empty?0:Math.Min(i is X or X2?2.8:1.05,delta*(i is R or R2?.048:.065));
-                axes[i]=new SpringAxis(live[i],dest[i],ms,.58+delay,bump,axes[i].Speed(progress));
+                double turn=i switch {Menu=>.654,Cam=>.617,Loc=>.66,_=>.58};
+                // Radius and glyph animation finish with one small crest.
+                // The split moves the farthest icon last, along the same
+                // clock. Preserve the tangent on every interrupted change.
+                double bump=next==Mode.Empty||dest[i]==0?0:i switch {
+                    X=>Math.Min(2.65,delta*.062),R=>Math.Min(.94,delta*.049),
+                    Menu=>.026*delta,_=>.038*delta
+                };
+                axes[i]=new SpringAxis(live[i],dest[i],ms,turn,bump,axes[i].Speed(progress));
             }
             BeginAnimation(ProgressProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){
                 BeginTime=TimeSpan.FromMilliseconds(-3),FillBehavior=FillBehavior.Stop},
@@ -174,7 +188,7 @@ internal partial class Notch
         // Shell, satellites and hover ink have independent clocks. Sample
         // them together just before the compositor presents this frame.
         bool queued,dirty;
-        // Coalesce the shell edge and all eight liquid axes into one layer.
+        // Coalesce the shell edge and all liquid axes into one layer.
         // Keep a single subscription for the stroke, then disconnect at rest.
         void QueuePaint(){
             if(stopped)return;
@@ -200,7 +214,7 @@ internal partial class Notch
             double x=p.X-Math.Clamp(p.X,rect.Left+r,Math.Max(rect.Left+r,rect.Right-r)),y=p.Y-rect.Y-r;
             return x*x+y*y<=r*r;
         }
-        internal bool Contains(Point p)=>IsHitTestVisible&&(Inside(Near,p)||Inside(Far,p)||path.Contains(p));
+        internal bool Contains(Point p)=>IsHitTestVisible&&(Inside(Near,p)||Inside(Far,p)||Inside(Third,p)||path.Contains(p));
         static void Place(Button b,TranslateTransform move,double x,double y,bool ready){
             if(ready){move.X=x-ButtonSize*.5;move.Y=y-ButtonSize*.5;}
             if(b.IsHitTestVisible!=ready)b.IsHitTestVisible=ready;

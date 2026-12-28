@@ -21,9 +21,10 @@ static partial class Integration
         win.UpdateLayout();
         var near=Region(Get(win,"water"),"Near");
         var far=Region(Get(win,"water"),"Far");
+        var tail=Get(win,"water").GetType().GetProperty("Third",Access)?.GetValue(Get(win,"water")) is Rect r3?r3:Rect.Empty;
         var frame=(Grid)Get(win,"frame");
         var bb=frame.Clip.Bounds;
-        double l=Math.Max(0,bb.Left-9),r=Math.Max(Math.Max(near.Right,far.Right),bb.Right)+9;
+        double l=Math.Max(0,bb.Left-9),r=Math.Max(Math.Max(near.Right,Math.Max(far.Right,tail.Right)),bb.Right)+9;
         double w=Math.Ceiling(r-l),h=Math.Ceiling(Math.Max(bb.Bottom,near.Bottom)+8);
         var dv=new DrawingVisual();
         using(var c=dv.RenderOpen()){

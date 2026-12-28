@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.5.0
+# 灵动岛 · Desktop Island v1.5.1
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 开合动画连续过渡
+## 增加定位使用提示
 
-- 调整回弹曲线，快速改变方向时继承当前速度，按剩余距离调整动画。
-- 让轮廓、反光、水滴和面板内容的过渡跟随同一段动作。
+- Windows 提示定位活动时显示导航箭头，支持麦克风、摄像头、定位三项并排。
+- 定位图标只展示状态。三项同时出现时水滴向右扩展，高度不变。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.0) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.1) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

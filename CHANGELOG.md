@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.5.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.1) · 增加定位使用提示
+
+- Windows 提示定位活动时显示导航箭头，支持麦克风、摄像头、定位三项并排。
+- 定位图标只展示状态。三项同时出现时水滴向右扩展，高度不变。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.5.1) · [与 v1.5.0 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.5.0...v1.5.1)
+
 ## [v1.5.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.0) · 开合动画连续过渡
 
 - 调整回弹曲线，快速改变方向时继承当前速度，按剩余距离调整动画。

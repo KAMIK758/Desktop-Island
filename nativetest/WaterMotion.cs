@@ -20,12 +20,14 @@ static partial class Integration
         var city=((Array)assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null)!).GetValue(0)!;
         Pref("Place",city);Pref("Cached",New("Reading",city,DateTimeOffset.Now,2,-6,true));
         Put("agent",New("CodexState",true,"本周剩余 84%","","暂无任务",Array.Empty<string>(),true));
-        void State(bool mic,bool cam,bool blocked=false,bool animate=true){
+        void State(bool mic,bool cam,bool blocked=false,bool animate=true,bool locate=false){
             object Group(int count,bool active)=>New("CaptureGroup",count,blocked?count:0,0,active);
-            Call(n,"SetPrivacy",New("PrivacyState",Group(4,mic),Group(2,cam)),animate);
+            var state=New("PrivacyState",Group(4,mic),Group(2,cam));
+            state.GetType().GetProperty("LocationActive",Access)!.SetValue(state,locate);
+            Call(n,"SetPrivacy",state,animate);
         }
         void Peek(bool hover){Put("peek",hover);Call(n,"Draw",true,false);}
-        const int w=544,h=130;
+        const int w=578,h=142;
         var brush=new VisualBrush((Visual)n.Content){
             ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(n.ActualWidth/2-224,0,w,h),Stretch=Stretch.Fill};
         var visual=new DrawingVisual();
@@ -50,17 +52,20 @@ static partial class Integration
                     if(prev!=0)delays[^1]=stamp-prev;
                     prev=stamp;Shot(16);
                 }
-                await Task.Delay(75);delays[^1]=hold;
+                await Task.Delay(34);Shot(hold);
             }
-            Shot(490);
-            await Motion(()=>State(true,false),340,580);
-            await Motion(()=>State(true,true),265,820);
+            Shot(410);
+            await Motion(()=>State(false,false,locate:true),350,715);
+            await Motion(()=>State(true,false,locate:true),283,480);
+            await Motion(()=>State(true,true,locate:true),283,895);
             await Motion(()=>Peek(true),385,725);
-            await Motion(()=>State(false,false),168,550);
-            await Motion(()=>State(false,false,true),195,790);
-            await Motion(()=>State(false,false),195,360);
-            await Motion(()=>Peek(false),320,430);
-            Yes(frames.Count>=68&&delays.Count(t=>t>=250)==8,"Complete water sequence "+frames.Count);
+            await Motion(()=>State(true,true),265,365);
+            await Motion(()=>State(true,true,locate:true),265,470);
+            await Motion(()=>State(false,false,blocked:true,locate:true),200,460);
+            await Motion(()=>State(false,false,locate:true),202,310);
+            await Motion(()=>Peek(false),340,510);
+            await Motion(()=>State(false,false),300,350);
+            Yes(frames.Count>=86&&delays.Count(t=>t>=250)==11,"Complete water sequence "+frames.Count);
             for(int k=0;k<frames.Count;k++){
                 var encoder=new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(frames[k]));

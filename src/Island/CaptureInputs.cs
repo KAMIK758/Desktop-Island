@@ -13,7 +13,10 @@ internal readonly record struct CaptureGroup(int Total,int Blocked,int Failed,bo
     public bool Matches(bool disable)=>CanChange&&(disable?Off:Blocked==0);
     public static CaptureGroup Unknown=>new(0,0,1,false){ActivityKnown=false};
 }
-internal readonly record struct PrivacyState(CaptureGroup Input,CaptureGroup Camera);
+internal readonly record struct PrivacyState(CaptureGroup Input,CaptureGroup Camera)
+{
+    internal bool LocationActive {get;init;}
+}
 
 internal static class CaptureInputs
 {

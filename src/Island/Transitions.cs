@@ -83,17 +83,27 @@ internal partial class Notch
         bool opening=shape==Shape.Panel||shape==Shape.Peek&&previous!=Shape.Panel;
         int duration=swapping?180:opening?190:167;
         int cross=swapping?124:114;
+        // A compact line and the overview occupy different baselines. Wait
+        // for the widening mask before revealing the new text, then cross
+        // quickly. On return, release the wide text before its ends clip.
+        bool exchange=sources==null&&((previous==Shape.Compact&&shape==Shape.Peek)||
+            (previous==Shape.Peek&&shape==Shape.Compact));
+        double center=opening?90:52;
         if(wasSummary&&page.Child is {} child&&page.ActualWidth>0){
             outgoing.Margin=new Thickness(0,Math.Max(0,origin.Y),0,0);
             outgoing.Width=page.ActualWidth;outgoing.Height=page.ActualHeight;
             page.Child=null;
             outgoing.Child=child;outgoing.Visibility=Visibility.Visible;
-            // Keep both opacity curves complementary, with a small cushion
-            // through the midpoint for the contrast of overlapping strokes.
             var fadeOut=new DoubleAnimationUsingKeyFrames();
             fadeOut.KeyFrames.Add(new DiscreteDoubleKeyFrame(oldAlpha,TimeSpan.Zero));
-            fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(.505*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
-            fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(cross),Curve(.33,.49,.58,1)));
+            if(exchange){
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(.86*oldAlpha,AtMs(center-24),
+                    Curve(.4,0,.77,opening?.38:.74)));
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(center+26),Curve(.3,.10,.58,1)));
+            }else{
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(.505*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(cross),Curve(.33,.49,.58,1)));
+            }
             outgoing.BeginAnimation(OpacityProperty,fadeOut);
             if(resizing&&sources==null)exitOffset.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(0,opening?2.5:-4,TimeSpan.FromMilliseconds(110)){
@@ -104,9 +114,15 @@ internal partial class Notch
         var fadeIn=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
         fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(returned,TimeSpan.Zero));
         double Blend(double part)=>returned+(1-returned)*part;
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.985),AtMs(cross),Curve(.32,.58,.57,.96)));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.22,.74,.6,1)));
+        if(exchange){
+            fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(returned,AtMs(center-26)));
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.86),AtMs(center+24),Curve(.42,0,.70,.90)));
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.19,opening?.59:.71,.55,1)));
+        }else{
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.985),AtMs(cross),Curve(.32,.58,.57,.96)));
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.22,.74,.6,1)));
+        }
         fadeIn.Completed+=(_,_)=>{if(fadeId==id)StopContentFade();};
         page.BeginAnimation(OpacityProperty,fadeIn);
         if(sources!=null)LinkSong(sources,duration);

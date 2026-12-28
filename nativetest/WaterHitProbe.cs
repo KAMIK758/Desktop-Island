@@ -54,6 +54,18 @@ static partial class Integration
                     Yes(Owns(Middle(a)+new Vector(0,16))&&Owns(Middle(b)+new Vector(16,0)),id+"outer padding clickable");
                     Yes(Owns(new Point(a.Left-4,Middle(a).Y))&&Owns(new Point((a.Right+b.Left)*.5,Middle(a).Y)),id+"hover bridge in both gaps");
                     Yes(!Owns(new Point(b.Right+5,Middle(b).Y))&&!Owns(new Point(b.Left+1,b.Top+1)),id+"bare desktop is not captured");
+                    var location=state.GetType().GetProperty("LocationActive",Access)!;
+                    location.SetValue(state,true);Call(main,"SetPrivacy",state,false);n.UpdateLayout();
+                    await Task.Delay(95);
+                    var c=Region(water,"Third");
+                    Yes(!c.IsEmpty&&Owns(Middle(c))&&Owns(Middle(c)+new Vector(13,0)),id+"visible location footprint");
+                    Yes(Owns(new Point((b.Right+c.Left)*.5,Middle(c).Y)),id+"camera to location bridge");
+                    Yes(!Owns(new Point(c.Right+3,Middle(c).Y))&&!Owns(new Point(c.Right-1,c.Top+1)),
+                        id+"clear outside new droplet and its corners");
+                    Yes(Region(water,"Near")==a&&Region(water,"Far")==b,id+"original controls stay in place");
+                    location.SetValue(state,false);Call(main,"SetPrivacy",state,false);
+                    await Task.Delay(99);
+                    Yes(!Owns(Middle(c))&&!Owns(new Point(b.Right+5,Middle(b).Y)),id+"no stale window hit after departure");
                     n.Opacity=0;
                 }
             }finally{n.Opacity=0;n.Topmost=false;}

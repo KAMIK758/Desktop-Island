@@ -30,11 +30,19 @@ internal partial class Notch
             "L2.95,16.9 Q0,16.9 0,14 Z M15.1,7.1 L18.55,4.65 Q20,3.65 20,5.65 L20,14.35 "+
             "Q20,16.35 18.55,15.35 L15.1,12.9 Z"));
         static Rect Box(double x,double y,double size)=>size<.24?Rect.Empty:new Rect(x-size*.5,y-size*.5,size,size);
-        static void Disc(DrawingContext dc,double x,double y,double r,double shine,double hover,double extra=0){
-            if(r<.2)return;
-            var bounds=new Rect(x-r,y-r,2*r+extra,2*r);
+        // Lay down all the ink before any highlights. When the new caps are
+        // still nested, their antialiased outlines need only the exposed part.
+        static void Body(DrawingContext dc,Rect bounds,double exposed){
+            if(bounds.IsEmpty||exposed<=0)return;
+            double r=bounds.Height*.5;
+            if(exposed<1.5)dc.PushOpacity(Ease(exposed/1.5));
             dc.DrawRoundedRectangle(Ink,null,bounds,r,r);
-            if(shine<.003)return;
+            if(exposed<1.5)dc.Pop();
+        }
+        static void Disc(DrawingContext dc,Rect bounds,double shine,double hover){
+            if(bounds.IsEmpty||shine<.003)return;
+            double r=bounds.Height*.5;
+            if(r<.2)return;
             dc.PushOpacity(shine);
             bounds.Inflate(-.12,-.12);
             dc.DrawRoundedRectangle(Surface,Lip,bounds,r-.12,r-.12);
@@ -116,12 +124,35 @@ internal partial class Notch
             dc.Pop();dc.Pop();
         }
 
+        // Navigation pointer drawn in vector units. The optical centre is
+        // slightly above the lower notch. The outline stays legible at 125%.
+        static readonly Geometry Compass=Frozen(Geometry.Parse(
+            "M1.72,10.85 L18.17,1.32 L14.24,18.72 L10.66,11.75 Z"));
+        static readonly Pen SkyLine=Frozen(new Pen(B("#71CCFF"),1.96){
+            StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round});
+        static readonly Brush SkyWash=Frozen(new LinearGradientBrush(
+            Color.FromArgb(92,104,210,255),Color.FromArgb(13,85,155,255),126));
+        static void Pointer(DrawingContext dc,Rect box,double opacity,double tilt){
+            if(box.IsEmpty||opacity<.003)return;
+            double k=box.Width/20;
+            dc.PushOpacity(Math.Clamp(opacity,0,1));
+            var pose=new Matrix(k,0,0,k,box.X,box.Y);
+            if(Math.Abs(tilt)>.001)pose.RotateAt(tilt,box.X+box.Width*.5,box.Y+box.Height*.5);
+            dc.PushTransform(new MatrixTransform(pose));
+            dc.DrawGeometry(SkyWash,SkyLine,Compass);
+            dc.Pop();dc.Pop();
+        }
+
+        // Keep the radius and left anchor fixed as occupancy changes. Give
+        // each icon a continuous share of the row, instead of snapping visible
+        // ones to their new slots when an earlier member appears or leaves.
+        static double Mix(double a,double b,double t)=>a+(b-a)*t;
         void Paint(){
             if(stopped)return;
-            double r=live[R],s=live[R2];
+            double r=live[R];
             bool visible=shown>.005&&height>1&&r>.3;
             if(!visible&&Near.IsEmpty)return;
-            Near=Far=MicIcon=CamIcon=path=Rect.Empty;
+            Near=Far=Third=MicIcon=CamIcon=LocationIcon=path=Rect.Empty;
             HasNeck=false;
             using var dc=art.Layer.Open();
             if(!visible){
@@ -129,52 +160,71 @@ internal partial class Notch
                 Place(mic,micPosition,0,0,false);Place(cam,camPosition,0,0,false);
                 return;
             }
-            // The upper corner of a waterfall extends 11 DIPs outwards.
-            // Let the droplets clear its entire silhouette at rest.
             double shoulder=4*(1-top/CapsuleGap)*Ease((live[X]+5)/30);
-            double x=edge+live[X]+shoulder,z=edge+live[X2]+shoulder;
-            double menu=Math.Clamp(live[Menu],0,1);
-            double extra=Math.Max(0,live[Extra]);
-            // The right glyph travels with the extending end cap. As the cap
-            // splits, retain enough ink behind the camera at every instant,
-            // including reversals part-way through the transition.
-            if(s<=.1&&mode!=Mode.Menu)z=x+extra;
-            else z=Math.Max(z,x+extra);
-            double m=Math.Clamp(live[MicSize],0,1.21*r);
-            double c=Math.Clamp(live[CamSize],0,1.21*Math.Max(r,s));
-            if(m>0&&c>0){
-                double space=2*Math.Max(0,z-x-2.3);
-                if(m>=c)c=Math.Min(c,Math.Max(0,space-m));
-                else m=Math.Min(m,Math.Max(0,space-c));
-            }
-            if(z+c*.82>x+extra+r)s=Math.Max(s,c*.82);
-            double y=Math.Max(1+Math.Max(r,s),top+Math.Min(height*.5,21+3*menu));
-            Near=new Rect(x-r,y-r,2*r+extra,2*r);Far=Box(z,y,s*2);
-            MicIcon=Box(x,y,m);CamIcon=Box(z,y,c);
+            double x=edge+live[X]+shoulder;
+            double a=Math.Clamp(live[Mic],0,1.055),b=Math.Clamp(live[Cam],0,1.055),c=Math.Clamp(live[Loc],0,1.055);
+            double count=a+b+c,scale=Math.Min(1,r/16);
+            double menu=Math.Clamp(live[Menu],0,1.032),split=Math.Min(1,menu);
+            double pitch=22*scale,extra=Math.Max(0,count-1);
+            // Join the circular and capsule regimes with a continuous slope.
+            double span=extra*pitch*(extra<.16?1-Math.Pow(1-extra/.16,2):1);
+            double left=x+(span-pitch*count)*.5;
+            double mx=Mix(left+a*pitch*.5,x,split);
+            double cx=Mix(left+(a+b*.5)*pitch,x+47,menu);
+            // The last droplet follows a little behind the first two. A new
+            // location signal during preview emerges from the camera's rim.
+            double follow=menu-.135*menu*(1-menu);
+            double lx=Mix(left+(a+b+c*.5)*pitch,x+63+27*c,follow);
+            double body=span*(1-Ease(split*1.29));
+            double size=17.5-2*Ease(count-1);
+            double m=a*Mix(size,20,split)*scale,k=b*Mix(size,20,split)*scale;
+            double l=c*Mix(size,18.5,split)*scale;
+            // As the cap separates the two further discs already sit under
+            // their glyphs. There is no frame where an icon floats in a gap.
+            double s=menu>.0001?Math.Min(r,16+4*split)*b:0;
+            double t=menu>.0001?Math.Min(r,16)*c:0;
+            double y=Math.Max(1+Math.Max(r,Math.Max(s,t)),top+Math.Min(height*.5,21+3*split));
+            Near=new Rect(x-r,y-r,2*r+body,2*r);
+            Far=Box(cx,y,s*2);Third=Box(lx,y,t*2);
+            MicIcon=Box(mx,y,m);CamIcon=Box(cx,y,k);LocationIcon=Box(lx,y,l);
             bool interactive=mode!=Mode.Empty&&shown>.3&&r>4;
-            bool ready=interactive&&mode==Mode.Menu&&menu>.78&&s>17&&z-x>40;
+            bool ready=interactive&&Previewing(mode)&&menu>.78&&s>17&&cx-x>40;
             if(IsHitTestVisible!=interactive)IsHitTestVisible=interactive;
             Place(mic,micPosition,x,y,ready);
-            Place(cam,camPosition,z,y,ready);
-            // Only a narrow corridor between circles holds the hover. The
-            // transparent gutters pass through even in the expanded HWND.
+            Place(cam,camPosition,cx,y,ready);
             if(interactive&&x>edge){
-                path=new Rect(edge-6,y-9,Math.Max(x,z)+6-edge,18);
+                // Invisible horizontal bridge only. No third button and no
+                // enlargement below the row, even on mixed-DPI systems.
+                double last=Math.Max(x+body,Math.Max(s>.3?cx:x,t>.3?lx:x));
+                path=new Rect(edge-6,y-9,last+6-edge,18);
                 dc.DrawRectangle(Gap,null,path);
             }
             dc.PushOpacity(Math.Clamp(shown,0,1));
-            double g=x-r-edge,g2=z-s-x-r-extra;
+            double g=x-r-edge,farStart=cx-s,join=x+r+body;
+            double lastEdge=s>.3?Math.Max(join,cx+s):join;
             HasNeck=Neck(dc,edge,x-r,y,r,height,true);
-            if(s>.3)HasNeck|=Neck(dc,x+r+extra,z-s,y,Math.Min(r,s),height,false);
+            if(s>.3)HasNeck|=Neck(dc,join,farStart,y,Math.Min(r,s),height,false);
+            if(t>.3)HasNeck|=Neck(dc,lastEdge,lx-t,y,Math.Min(t,lastEdge==join?r:s),height,false);
             double front=Ease((g+1)/9);
-            double split=s<.3?1:Ease((g2+1)/8);
+            double mid=s<.3?1:Ease((farStart-join+1)/8);
+            double tip=t<.3?1:Ease((lx-t-lastEdge+1)/8);
             double h1=(double)GetValue(MicHover),h2=(double)GetValue(CamHover);
-            Disc(dc,x,y,r,front*Math.Max(split,1-Ease((z+s-x-extra-r)/18)),h1,extra);
-            Disc(dc,z,y,s,front*split,h2);
+            Body(dc,Near,2);
+            Body(dc,Far,Math.Max(cx+s-join,s-r));
+            Body(dc,Third,Math.Max(lx+t-lastEdge,t-Math.Max(r,s)));
+            double reach=Math.Max(lastEdge,t>.3?lx+t:join)-join;
+            double contiguous=s>.3?mid:tip;
+            Disc(dc,Near,front*Math.Max(contiguous,1-Ease(reach/18)),h1);
+            Disc(dc,Far,front*mid*Math.Max(tip,1-Ease((lx+t-lastEdge)/15)),h2);
+            Disc(dc,Third,front*tip,0);
             Icon(dc,MicIcon,Recorder,Flame,(double)GetValue(MicUse),(double)GetValue(MicBlock),status.Input,inputBusy,
-                Ease((x-edge+1)/21)*Ease(m/13),h1);
+                Ease((mx-edge+1)/21)*Ease(m/13),h1);
             Icon(dc,CamIcon,Video,Jade,(double)GetValue(CamUse),(double)GetValue(CamBlock),status.Camera,cameraBusy,
-                Ease((z-edge+1)/21)*Ease(c/13),h2);
+                Ease((cx-edge+1)/21)*Ease(k/13),h2);
+            // Slightly tip the arrow into the split. Derive it from the live
+            // springs so interruption never resets a separate rotation clock.
+            double tilt=11*(c-1)+15*menu*(1-menu);
+            Pointer(dc,LocationIcon,Ease((lx-edge+1)/21)*Ease(l/13),tilt);
             dc.Pop();
         }
     }

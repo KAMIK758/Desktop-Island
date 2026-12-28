@@ -8,6 +8,8 @@ internal sealed class CaptureMonitor : IDisposable
     readonly SemaphoreSlim wake=new(0,1);
     readonly object gate=new();
     readonly Action<PrivacyState> publish;
+    readonly LocationActivity location;
+    readonly LocationBadge badge;
     CameraActivity? activity;
     PrivacyState? previous;
     CaptureGroup cameras;
@@ -16,9 +18,12 @@ internal sealed class CaptureMonitor : IDisposable
 
     internal CaptureMonitor(Action<PrivacyState> publish){
         this.publish=publish;
+        location=new LocationActivity(Signal);
+        badge=new LocationBadge(Signal);
         _=Task.Run(Observe);
     }
     internal void Reconnect(){
+        badge.Reconnect();
         Interlocked.Exchange(ref restart,1);
         Signal();
     }
@@ -34,7 +39,7 @@ internal sealed class CaptureMonitor : IDisposable
             Active=activity?.Streaming==true&&!cameras.Off&&cameras.Total>0,
             ActivityKnown=activity?.Online==true
         };
-        var snapshot=new PrivacyState(CaptureInputs.Read(),video);
+        var snapshot=new PrivacyState(CaptureInputs.Read(),video){LocationActive=location.Read(force)||badge.Active};
         if(previous==snapshot)return;
         previous=snapshot;
         publish(snapshot);
@@ -57,7 +62,7 @@ internal sealed class CaptureMonitor : IDisposable
                 await wake.WaitAsync(370,token).ConfigureAwait(false);
             }
         }catch(OperationCanceledException) when(token.IsCancellationRequested){}
-        finally{lock(gate){activity?.Dispose();activity=null;}}
+        finally{badge.Dispose();lock(gate){location.Dispose();activity?.Dispose();activity=null;}}
     }
 
     internal Task<string?> Switch(bool camera,bool disable)=>Task.Run(async()=>{

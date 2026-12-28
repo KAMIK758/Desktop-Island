@@ -211,6 +211,7 @@ static partial class Integration
             bool panel=args.Length==2&&args[1] is "--panel" or "--panel-waterfall";
             bool pending=args.Length==2&&args[1]=="--pending";
             bool privacy=args.Length==2&&args[1]=="--privacy";
+            bool location=args.Length==2&&args[1] is "--location" or "--location-signal" or "--location-observe" or "--location-replay";
             bool waterHit=args.Length==2&&args[1]=="--water-hit";
             bool snip=args.Length==2&&args[1]=="--snip";
             bool sensors=args.Length==2&&args[1]=="--sensors";
@@ -218,7 +219,7 @@ static partial class Integration
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(snip||privacy||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist" or "--compose" or "--feel")Call(win,"PrepareDisplayCheck");
+            if(snip||privacy||location||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist" or "--compose" or "--feel")Call(win,"PrepareDisplayCheck");
             if(args.Length==2&&args[1]=="--reel")win.Opacity=0;
             win.Loaded+=async(_,_)=>{
                 try {
@@ -228,6 +229,7 @@ static partial class Integration
                     else if(snip)await SnipProbe(win,assembly);
                     else if(waterHit)await WaterHitProbe(win,assembly);
                     else if(privacy)await PrivacyProbe(win,assembly);
+                    else if(location)await LocationProbe(win,assembly,args[1]);
                     else if(sensors)await SensorProbe(assembly);
                     else if(pending)await PendingProbe(win,assembly);
                     else if(panel)await PanelProbe(win,assembly,args[1]=="--panel");
