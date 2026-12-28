@@ -78,7 +78,7 @@ internal partial class Notch
         shell.PreviewDragEnter+=FileOver;shell.PreviewDragOver+=FileOver;shell.PreviewDrop+=FileDrop;
         shell.DragLeave+=(_,_)=>{if(dragOpen&&!dragging)Ui(()=>{if(dragOpen&&!OnIsland(Mouse.GetPosition(this)))Collapse();});};
         tick.Tick+=(_,_)=>Tick();
-        expiry.Tick+=(_,_)=>{expiry.Stop();if(logic.Expire(Now))Each(n=>n.Draw(true,true));Schedule();};
+        expiry.Tick+=(_,_)=>{expiry.Stop();SyncMessagePause();if(logic.Expire(Now))Each(n=>n.Draw(true,true));Schedule();};
         SourceInitialized+=(_,_)=>StartHost();
         Closed+=(_,_)=>{leave.Stop();StopHost();};
     }
@@ -175,7 +175,7 @@ internal partial class Notch
         if(!test){
             CheckBreaks();
             if(CanFallback&&Now>=nextHookCheck)ScanWeChat();
-            if(logic.HasChats)CheckForegroundChat(GetForegroundWindow());
+            if(logic.HasChats){CheckForegroundChat(GetForegroundWindow());SyncMessagePause();}
         }
         if(timer.Elapsed(DateTimeOffset.Now)){
             Each(n=>{if(n.opened&&n.view==View.Tools)n.Draw();});

@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.1) · 回到正在运行的聊天窗口
+
+- 点击消息优先恢复已有窗口，应用收进托盘时尝试通过通知区域唤回。
+- 修复悬停时的提醒倒计时，减小重复启动登录窗口的概率。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.1) · [与 v1.2.0 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.0...v1.2.1)
+
 ## [v1.2.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.0) · 两种轮廓与消息交互
 
 - 常态可选瀑布或胶囊，展开时使用圆角面板。内容自动切换，移除固定天气。

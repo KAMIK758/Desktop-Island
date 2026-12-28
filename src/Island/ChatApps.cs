@@ -99,7 +99,15 @@ internal partial class Notch
     }
     void SyncMessagePause(){
         if(closing||test||leader!=this)return;
-        var pause=logic.Message!=null&&members.Any(n=>!n.closing&&n.notices.Child!=null&&n.shell.IsMouseOver);
+        // WPF does not always send MouseEnter when a transparent edge grows
+        // under a stationary cursor. Hit-test the actual animated shape on each DPI.
+        bool pause=false;
+        if(logic.Message!=null){
+            var cursor=System.Windows.Forms.Cursor.Position;
+            var point=new Point(cursor.X,cursor.Y);
+            pause=members.Any(n=>n.initialized&&!n.closing&&n.IsVisible&&n.notices.Child!=null&&
+                n.OnIsland(n.PointFromScreen(point)));
+        }
         if(pause==logic.Paused)return;
         logic.PauseChats(pause,Now);Schedule();
     }
@@ -119,18 +127,35 @@ internal partial class Notch
     }
     // Use a known installed executable or bring its existing window forward.
     // No paths, protocols or command-line arguments come from incoming message text.
-    bool BringChatForward(InstalledChat app){
+    static bool ForegroundChat(InstalledChat app){
+        nint w=GetForegroundWindow();
+        GetWindowThreadProcessId(w,out var pid);
+        return w!=0&&!IsIconic(w)&&app.Matches(pid);
+    }
+    async Task<bool> BringChatForward(InstalledChat app){
+        if(ForegroundChat(app))return true;
         nint w=GetTopWindow(0);
         for(int i=0;i<350&&w!=0;i++,w=GetWindow(w,2)){
             if(!IsWindowVisible(w)||Own(w)||(GetStyle(w,-20)&0x08000080)!=0)continue;
             GetWindowThreadProcessId(w,out var pid);
             if(!app.Matches(pid))continue;
-            if(IsIconic(w))ShowWindowAsync(w,9);
-            else if(!GetWindowRect(w,out var bounds)||bounds.Bottom-bounds.Top<240)continue;
+            if(IsIconic(w)){
+                ShowWindowAsync(w,9);
+                for(int n=0;n<6&&IsIconic(w);n++)await Task.Delay(25);
+            }else if(!GetWindowRect(w,out var bounds)||bounds.Bottom-bounds.Top<240)continue;
+            if(closing)return false;
             SetForegroundWindow(w);
-            if(GetForegroundWindow()==w||IsIconic(w))return true;
+            if(ForegroundChat(app))return true;
+            await Task.Delay(80);
+            if(ForegroundChat(app))return true;
         }
-        return false;
+        if(closing)return false;
+        // Never spawn another login process when this client is already running.
+        if(!TrayActivation.Exists(app))return Launch(app.Path);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var stop=deadline.Token;
+        try{return await Task.Run(()=>TrayActivation.Restore(app,stop),stop).WaitAsync(stop);}
+        catch(OperationCanceledException){return false;}
     }
     async void OpenChat(ChatApp kind){
         if(test||leader.openingChat)return;
@@ -140,16 +165,15 @@ internal partial class Notch
                 await LoadApps();leader.chatApps.TryGetValue(kind,out app);
             }
             if(app==null||!File.Exists(app.Path)){Notify("未找到"+InstalledChat.Name(kind)+"，请先启动应用","",1);return;}
-            bool visible=BringChatForward(app);
-            if(!visible&&!Launch(app.Path)){Notify("无法打开"+InstalledChat.Name(kind),"",1);return;}
-            if(opened)CollapseCore(false);
-            for(int i=0;i<24&&!closing;i++){
-                var w=GetForegroundWindow();
-                GetWindowThreadProcessId(w,out var pid);
-                if(app.Matches(pid)){leader.Acknowledge(kind);return;}
+            bool requested=await BringChatForward(app);
+            if(opened&&!closing)CollapseCore(false);
+            for(int i=0;i<(requested?24:1)&&!closing;i++){
+                if(ForegroundChat(app)){leader.Acknowledge(kind);return;}
                 await Task.Delay(125);
             }
-            if(!closing&&logic.HasChats)Notify("请从任务栏打开"+InstalledChat.Name(kind),"",1);
+            if(!closing)Notify("请从托盘打开"+InstalledChat.Name(kind),"",1);
+        }catch{
+            if(!closing)Notify("请从托盘打开"+InstalledChat.Name(kind),"",1);
         }finally{leader.openingChat=false;}
     }
     FrameworkElement ChatIcon(ChatApp app,int size){

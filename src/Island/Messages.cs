@@ -132,7 +132,7 @@ internal partial class Notch
         if(!CanFallback||Now-lastNative<1800||Now-lastFallback<3000||logic.Messages.Any(m=>m.App==ChatApp.WeChat))return;
         lastFallback=Now;
         lastSignal=(banner?"微信弹窗 · 无可用正文":"微信闪烁 · 无可用正文")+$"  ·  {DateTime.Now:HH:mm}";
-        fallbackNotice=logic.Chat("微信 · 有新提醒",prefs.Body?"请打开微信查看":"",Now,generic:true);
+        fallbackNotice=logic.Chat("微信 · 有新消息",prefs.Body?"点击打开微信查看":"",Now,generic:true);
         ShowNotices();
     }
     void ReceiveMessage(string title,string body){

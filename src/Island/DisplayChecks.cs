@@ -112,9 +112,12 @@ internal partial class Notch
         await pending;
         Check(logic.Message?.Count==1&&logic.Message.Body=="内容","Real toast takes priority over pending hint");
         lastNative=-10000;logic.Clear();await QueueFallback(false);
-        Check(logic.Message?.Count==1&&logic.Message.Title.Contains("有新提醒"),"Hint only without toast");
+        Check(logic.Message is {Count:1,Generic:true,Title:"微信 · 有新消息",Body:"点击打开微信查看"},"Hint only without toast");
+        logic.PauseChats(true,Now-1000);
+        logic.PauseChats(false,Now);Schedule();
+        Check(fallbackNotice==logic.Message&&fallbackNotice!=null,"Late toast still targets original hint after hover");
         ReceiveMessage("微信 · 测试","后到的内容");
-        Check(logic.Message?.Count==1&&logic.Message.Body=="后到的内容","Late toast replaces hint");
+        Check(logic.Messages.Count==1&&logic.Message?.Count==1&&logic.Message.Body=="后到的内容","Late toast replaces hint");
         prefs.Body=false;logic.Clear();ReceiveMessage("微信 · 测试","不显示");
         Check(logic.Message?.Body=="","Body preview off");
         other.Mute();ReceiveMessage("微信 · 测试","静音");await QueueFallback(true);

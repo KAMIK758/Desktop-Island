@@ -159,6 +159,8 @@ internal enum ChatApp { WeChat, QQ }
 internal sealed record Notice(string Title,string Body,long Until,int Count=1);
 internal sealed record ChatNotice(ChatApp App,string Title,string Body,long Until,int Count,bool Generic,bool Demo,int LatestLength)
 {
+    public long Until {get;private set;}=Until;
+    public void Postpone(long elapsed)=>Until+=elapsed;
     public string AppName=>App==ChatApp.QQ?"QQ":"微信";
     public string Sender=>Title.StartsWith(AppName+" · ",StringComparison.Ordinal)?Title[(AppName.Length+3)..]:AppName;
 }
@@ -189,7 +191,8 @@ internal sealed class Logic
     public void PauseChats(bool on,long now){
         if(on&&messages.Count>0){pausedAt??=now;return;}
         if(pausedAt is not long start)return;
-        for(int i=0;i<messages.Count;i++)messages[i]=messages[i] with{Until=messages[i].Until+Math.Max(0,now-start)};
+        // Keep the same instance so a delayed toast can replace the flash hint.
+        foreach(var message in messages)message.Postpone(Math.Max(0,now-start));
         pausedAt=null;
     }
     public bool Opened(ChatApp app){

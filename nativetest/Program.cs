@@ -10,6 +10,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using System.Threading;
 
 static class Integration
 {
@@ -36,13 +38,51 @@ static class Integration
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
         using var f=File.Create(Path.Combine(root,name+".png"));png.Save(f);
     }
+    [DllImport("user32.dll")]static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")]static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(nint hwnd,out uint id);
+
+    // Explicit local integration check only. No process starts, screenshots or messages.
+    static int VerifyTray(Assembly a){
+        var prior=GetForegroundWindow();
+        var chat=a.GetType("Island.InstalledChat")!;
+        var tray=a.GetType("Island.TrayActivation")!;
+        foreach(var kind in new[]{"WeChat","QQ"}){
+            var id=Enum.Parse(a.GetType("Island.ChatApp")!,kind);
+            var installed=chat.GetMethod("Resolve")!.Invoke(null,new[]{id})!;
+            Yes(installed!=null&&((bool)tray.GetMethod("Exists")!.Invoke(null,new[]{installed})!),kind+" is already running");
+            var name=Path.GetFileNameWithoutExtension((string)chat.GetProperty("Path")!.GetValue(installed)!);
+            var original=System.Diagnostics.Process.GetProcessesByName(name).Select(p=>(uint)p.Id).ToHashSet();
+            using var timeout=new CancellationTokenSource(3500);
+            bool resume=Task.Run(()=>(bool)tray.GetMethod("Restore")!.Invoke(null,new object[]{installed!,timeout.Token})!)
+                .WaitAsync(timeout.Token).GetAwaiter().GetResult();
+            Yes(resume,kind+" tray operation");
+            uint pid=0;
+            for(int i=0;i<24;i++){
+                GetWindowThreadProcessId(GetForegroundWindow(),out pid);
+                if(original.Contains(pid))break;
+                Thread.Sleep(85);
+            }
+            Yes(original.Contains(pid)&&(bool)chat.GetMethod("Matches")!.Invoke(installed,new object[]{pid})!,kind+" original process activated pid="+pid);
+            Thread.Sleep(570);
+            GetWindowThreadProcessId(GetForegroundWindow(),out var settled);
+            Yes(settled==pid,kind+" foreground stable after tray dismissal");
+        }
+        GetWindowThreadProcessId(GetForegroundWindow(),out var top);
+        using(var current=System.Diagnostics.Process.GetProcessById((int)top)){
+            if(current.ProcessName is "QQ" or "QQNT")SetForegroundWindow(prior);
+        }
+        return 0;
+    }
     [STAThread] public static int Main(string[] args)
     {
-        root=Directory.CreateDirectory("native-reports").FullName;
+        bool checkTray=args.Length==2&&args[1]=="--tray";
+        root=Directory.CreateDirectory(checkTray?"tray-reports":"native-reports").FullName;
         File.WriteAllText(Path.Combine(root,"check.log"),"");
         try {
             var binary=Path.GetFullPath(args[0]);
             var assembly=Assembly.LoadFrom(binary);
+            if(checkTray)return VerifyTray(assembly);
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
