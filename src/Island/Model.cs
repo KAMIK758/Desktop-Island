@@ -1,0 +1,172 @@
+using System.Text.Json;
+using System.Net.Http;
+using System.Globalization;
+using Windows.Devices.Geolocation;
+
+namespace Island;
+
+internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player }
+internal enum Mode { Weather, Codex, Music }
+internal enum Desktop { Normal, Slim, Full, Moving }
+internal enum Shape { Hidden, Bar, Compact, Peek, Panel, Alerts }
+
+internal sealed record Place(string Label,double Lat,double Lon,bool Automatic=false)
+{
+    public static Place Create(string label,double lat,double lon,bool auto=false) =>
+        new(label,Math.Round(lat,1),Math.Round(lon,1),auto);
+}
+internal sealed record Reading(Place Place,DateTimeOffset Time,int Code,int Degrees,bool Day)
+{
+    public bool Fresh(Place? place,DateTimeOffset now) => place==Place && Time<=now && now-Time < TimeSpan.FromHours(2);
+    public string Temp => $"{Degrees}°C";
+    public string Name => Code switch
+    {
+        0=>"晴",1=>"晴间多云",2=>"多云",3=>"阴",45 or 48=>"雾",51 or 53 or 55=>"毛毛雨",
+        56 or 57 or 66 or 67=>"冻雨",61=>"小雨",63=>"中雨",65=>"大雨",71 or 77=>"小雪",
+        73=>"中雪",75=>"大雪",80 or 81 or 82=>"阵雨",85 or 86=>"阵雪",95 or 96 or 99=>"雷雨",_=>"天气"
+    };
+}
+internal sealed class Preferences
+{
+    public bool Dnd {get;set;}
+    public bool Body {get;set;}=true;
+    public bool MessagesEnabled {get;set;}
+    public bool AskLocation {get;set;}=true;
+    public int Hotkey {get;set;}
+    public List<string> Launch {get;set;}=new();
+    public Place? Place {get;set;}
+    public Reading? Cached {get;set;}
+    static string ConfigPath
+    {
+        get {
+            try { return Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path,"preferences.json"); }
+            catch { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DesktopIsland","preferences.json"); }
+        }
+    }
+    public static Preferences Load()
+    {
+        try {
+            var p=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(ConfigPath));
+            if(p!=null && p.Launch!=null){ p.Hotkey=Math.Clamp(p.Hotkey,0,3); return p; }
+        } catch {}
+        return new();
+    }
+    public bool Save()
+    {
+        try {
+            var path=ConfigPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path+".new",JsonSerializer.Serialize(this));
+            File.Move(path+".new",path,true);
+            return true;
+        }catch{return false;}
+    }
+}
+
+internal sealed class WeatherService : IDisposable
+{
+    public static readonly Place[] Popular={
+        new("北京",39.9,116.4),new("上海",31.2,121.5),new("广州",23.1,113.3),new("深圳",22.5,114.1),
+        new("成都",30.7,104.1),new("重庆",29.6,106.6),new("杭州",30.3,120.2),new("武汉",30.6,114.3),
+        new("西安",34.3,108.9),new("南京",32.1,118.8),new("天津",39.1,117.2),new("郑州",34.7,113.6),
+        new("青岛",36.1,120.4),new("长沙",28.2,113.0),new("合肥",31.8,117.2),new("济南",36.7,117.0)
+    };
+    readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=524288};
+    public async Task<Place[]> Find(string q)
+    {
+        if(string.IsNullOrWhiteSpace(q))return Popular;
+        q=q.Trim();
+        var local=Popular.Where(p=>p.Label==q.TrimEnd('市')).ToList();
+        try{
+            var json=await http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?language=zh&count=12&name="+Uri.EscapeDataString(q));
+            using var doc=JsonDocument.Parse(json);
+            if(doc.RootElement.TryGetProperty("results",out var results))
+            foreach(var r in results.EnumerateArray()) {
+                string Field(string n)=>r.TryGetProperty(n,out var s)?s.GetString()??"":"";
+                var name=Field("name");
+                var region=Field("admin1");
+                if(region.TrimEnd('市')==name.TrimEnd('市')||region=="")region=Field("country");
+                var place=Place.Create(name+(region.Length>0?" · "+region:""),r.GetProperty("latitude").GetDouble(),r.GetProperty("longitude").GetDouble());
+                if(!local.Any(l=>l.Lat==place.Lat && l.Lon==place.Lon))local.Add(place);
+            }
+        }catch when(local.Count>0){}
+        return local.ToArray();
+    }
+    public static async Task<Place?> Locate()
+    {
+        if(await Geolocator.RequestAccessAsync()!=GeolocationAccessStatus.Allowed)return null;
+        var g=new Geolocator {DesiredAccuracy=PositionAccuracy.Default};
+        var p=(await g.GetGeopositionAsync(TimeSpan.FromMinutes(15),TimeSpan.FromSeconds(15))).Coordinate.Point.Position;
+        return Place.Create("当前位置",p.Latitude,p.Longitude,true);
+    }
+    public async Task<Reading> Fetch(Place p)
+    {
+        var url=FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={p.Lat:F1}&longitude={p.Lon:F1}&current=temperature_2m,weather_code,is_day&timezone=auto");
+        using var j=JsonDocument.Parse(await http.GetStringAsync(url));
+        var r=j.RootElement.GetProperty("current");
+        return new(p,DateTimeOffset.Now,r.GetProperty("weather_code").GetInt32(),
+            (int)Math.Round(r.GetProperty("temperature_2m").GetDouble(),MidpointRounding.AwayFromZero),r.GetProperty("is_day").GetInt32()!=0);
+    }
+    public void Dispose()=>http.Dispose();
+}
+
+internal sealed class Countdown
+{
+    public DateTimeOffset? End {get;private set;}
+    TimeSpan held;
+    public bool Active=>End.HasValue||held>TimeSpan.Zero;
+    public TimeSpan Left(DateTimeOffset now)=>End.HasValue?(End>now?End.Value-now:TimeSpan.Zero):held;
+    public void Start(TimeSpan duration, DateTimeOffset now){ held=default; End=now+duration; }
+    public void Toggle(DateTimeOffset now){
+        if(End==null){ if(held>TimeSpan.Zero)Start(held,now); }
+        else { held=Left(now); End=null; }
+    }
+    public bool Elapsed(DateTimeOffset now) {
+        if(End==null||now<End)return false;
+        Stop(); return true;
+    }
+    public void Stop(){End=null;held=default;}
+    public string Display(DateTimeOffset now) {
+        long seconds=(long)Math.Ceiling(Left(now).TotalSeconds);
+        return $"{seconds/60:00}:{seconds%60:00}";
+    }
+}
+internal sealed class Shelf
+{
+    public List<string> Files {get;}=new();
+    public static bool Exists(string path)=>File.Exists(path)||Directory.Exists(path);
+    public void Add(IEnumerable<string> files) {
+        foreach(var f in files) if(Exists(f)&&!Files.Contains(f,StringComparer.OrdinalIgnoreCase))Files.Add(f);
+    }
+    public void Finish(IEnumerable<string> sent,System.Windows.DragDropEffects effect) {
+        if(effect==System.Windows.DragDropEffects.Copy)foreach(var f in sent.ToArray())Files.Remove(f);
+    }
+}
+internal sealed record Notice(string Title,string Body,long Until,int Count=1);
+internal sealed class Logic
+{
+    public bool Quiet;
+    public Notice? Message,Status,TaskDone;
+    public bool Alerts=>Message!=null||Status!=null||TaskDone!=null;
+    public void Clear()=>Message=Status=TaskDone=null;
+    public void Notify(string title,string body,int channel,long now){
+        if(Quiet)return;
+        Expire(now);
+        if(channel==0)Message=new(title,body,now+4000,(Message?.Count??0)+1);
+        else if(channel==1)Status=new(title,body,now+2000);
+        else TaskDone=new(title,body,now+4000,(TaskDone?.Count??0)+1);
+    }
+    public bool Expire(long now){
+        bool dirty=false;
+        if(Message?.Until<=now){Message=null;dirty=true;}
+        if(Status?.Until<=now){Status=null;dirty=true;}
+        if(TaskDone?.Until<=now){TaskDone=null;dirty=true;}
+        return dirty;
+    }
+    public static Mode Choose(bool music,bool app)=>music?Mode.Music:app?Mode.Codex:Mode.Weather;
+    public Shape Select(Desktop d,bool open,bool peek){
+        if(open)return Shape.Panel;
+        if(Alerts&&!Quiet)return Shape.Alerts;
+        return d switch {Desktop.Full or Desktop.Moving=>Shape.Hidden,_ when peek=>Shape.Peek,Desktop.Slim=>Shape.Bar,_=>Shape.Compact};
+    }
+}

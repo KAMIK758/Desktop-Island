@@ -1,0 +1,141 @@
+using System.Windows.Threading;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Windows.Media;
+using MediaPlayer = Windows.Media.Playback.MediaPlayer;
+using Windows.Media.Control;
+using Windows.Storage.Streams;
+
+namespace Island;
+
+internal sealed partial class WindowsBridge
+{
+    public Task OnlyMusic()
+    {
+        _ui = Dispatcher.CurrentDispatcher;
+        return Task.Run(() => MusicLoop(_stop.Token));
+    }
+}
+
+internal static class MediaDemo
+{
+    static readonly string Title = "灵动岛 · 界面联调";
+    static readonly string Artist = "仅测试 Windows 媒体控件";
+    static MediaInfo? current;
+    static int received, previous, paused, started;
+
+    public static void Run()
+    {
+        var ui = Dispatcher.CurrentDispatcher;
+        ui.BeginInvoke(new Action(async () =>
+        {
+            try { await Verify(); }
+            catch (Exception e)
+            {
+                Console.WriteLine("Demo failed: " + e.GetType().Name + " " + e.HResult.ToString("X8") + "\n" + e.StackTrace);
+                Environment.ExitCode = 1;
+            }
+            finally { ui.BeginInvokeShutdown(DispatcherPriority.Normal); }
+        }));
+        Dispatcher.Run();
+    }
+
+    static async Task Expect(string label, Func<bool> predicate)
+    {
+        for (int i = 0; i < 45; i++)
+        {
+            if (predicate()) { Console.WriteLine("PASS " + label); return; }
+            await Task.Delay(100);
+        }
+        throw new Exception(label);
+    }
+
+    static async Task Verify()
+    {
+        var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        if (manager.GetSessions().Count != 0) { Console.WriteLine("Busy, skipping."); return; }
+        using var player = new MediaPlayer(); // Metadata only; never set a source or call Play.
+        player.CommandManager.IsEnabled = false;
+        var control = player.SystemMediaTransportControls;
+        using var store = new InMemoryRandomAccessStream();
+        try
+        {
+            control.ButtonPressed += (s, ev) =>
+            {
+                switch (ev.Button)
+                {
+                    case SystemMediaTransportControlsButton.Next:
+                        Interlocked.Increment(ref received); break;
+                    case SystemMediaTransportControlsButton.Previous:
+                        Interlocked.Increment(ref previous); break;
+                    case SystemMediaTransportControlsButton.Pause:
+                        Interlocked.Increment(ref paused); break;
+                    case SystemMediaTransportControlsButton.Play:
+                        Interlocked.Increment(ref started); break;
+                }
+            };
+            control.IsPlayEnabled = control.IsPauseEnabled = control.IsNextEnabled = control.IsPreviousEnabled = true;
+            control.IsEnabled = true;
+            var updater = control.DisplayUpdater;
+            updater.Type = MediaPlaybackType.Music;
+            updater.MusicProperties.Artist = Artist;
+            updater.MusicProperties.Title = Title;
+            var image = BitmapSource.Create(4,4,96,96,PixelFormats.Bgra32,null,Enumerable.Repeat((byte)255,64).ToArray(),16);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using var stream = new MemoryStream();
+            png.Save(stream);
+            using var writer = new DataWriter(store);
+            writer.WriteBytes(stream.ToArray());
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+            store.Seek(0);
+            updater.Thumbnail = RandomAccessStreamReference.CreateFromStream(store);
+            updater.Update();
+            control.UpdateTimelineProperties(new()
+            {
+                StartTime = TimeSpan.Zero, EndTime = TimeSpan.FromSeconds(150),
+                MinSeekTime=TimeSpan.Zero, MaxSeekTime=TimeSpan.FromSeconds(150), Position=TimeSpan.FromSeconds(42)
+            });
+            control.PlaybackStatus = MediaPlaybackStatus.Playing;
+            await Expect("Windows accepted demo session", () => manager.GetSessions().Count == 1);
+            using var bridge = new WindowsBridge();
+            bridge.MusicChanged += item => current = item;
+            var task = bridge.OnlyMusic();
+            await Expect("real SMTC metadata", () => current?.Title == Title && current.Artist == Artist && current.Playing);
+            await Expect("SMTC timeline", () => current?.Duration.TotalSeconds == 150 && current.Position.TotalSeconds >= 42);
+            await Expect("cover decoded on worker", () => current?.Cover?.IsFrozen == true);
+            await Expect("enabled actions", () => current != null && current.CanToggle && current.CanNext && current.CanPrevious);
+            // Never send media keys. Only target this process's explicitly recognized test session.
+            async Task Send(string action)
+            {
+                if (manager.GetSessions().Count != 1 || current?.Title != Title || current.Artist != Artist)
+                    throw new InvalidOperationException("Unexpected media player");
+                await bridge.ControlAsync(action);
+            }
+            await Send("next");
+            await Expect("next command delivered", () => Volatile.Read(ref received) == 1);
+            await Send("prev");
+            await Expect("previous command delivered", () => Volatile.Read(ref previous) == 1);
+            await Send("toggle");
+            await Expect("pause command delivered", () => Volatile.Read(ref paused) == 1);
+            control.PlaybackStatus = MediaPlaybackStatus.Paused;
+            await Expect("pause", () => current?.Playing == false);
+            await Send("toggle");
+            await Expect("play command delivered", () => Volatile.Read(ref started) == 1);
+            control.PlaybackStatus = MediaPlaybackStatus.Playing;
+            await Expect("play", () => current?.Playing == true);
+            control.IsEnabled = false;
+            await Expect("session end", () => current == null);
+            bridge.Dispose();
+            await task;
+        }
+        finally
+        {
+            control.IsEnabled = false;
+            control.PlaybackStatus = MediaPlaybackStatus.Closed;
+            control.DisplayUpdater.ClearAll();
+        }
+    }
+}

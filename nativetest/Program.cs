@@ -1,0 +1,148 @@
+using System;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using System.Windows.Controls;
+using System.IO;
+using System.Reflection;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using System.Windows.Threading;
+
+static class Integration
+{
+    static string root="";
+    const BindingFlags Access=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+    static void Log(string s)=>File.AppendAllText(Path.Combine(root,"check.log"),s+Environment.NewLine);
+    static object Get(object instance,string name)=>instance.GetType().GetField(name,Access)!.GetValue(instance)!;
+    static object? Call(object instance,string name,params object[] args)=>instance.GetType().GetMethod(name,Access)!.Invoke(instance,args);
+    static void Yes(bool value,string label){if(!value)throw new Exception(label);Log("OK "+label);}
+    static void Image(Window win,Grid shell,string name)
+    {
+        Call(win,"Draw",false,false);
+        var content=(FrameworkElement)Get(win,"content");
+        content.BeginAnimation(UIElement.OpacityProperty,null);win.UpdateLayout();
+        var offset=shell.TranslatePoint(new Point(0,0),win);
+        var w=shell.ActualWidth;var h=shell.ActualHeight;
+        var dv=new DrawingVisual();
+        using(var ctx=dv.RenderOpen()){
+            var brush=new VisualBrush((Visual)win.Content){Stretch=Stretch.Fill,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(offset.X,offset.Y,w,h)};
+            ctx.DrawRectangle(brush,null,new Rect(0,0,w,h));
+        }
+        var bitmap=new RenderTargetBitmap((int)Math.Ceiling(w*2),(int)Math.Ceiling(h*2),192,192,PixelFormats.Pbgra32);
+        bitmap.Render(dv);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var f=File.Create(Path.Combine(root,name+".png"));png.Save(f);
+    }
+    [STAThread] public static int Main(string[] args)
+    {
+        root=Directory.CreateDirectory("native-reports").FullName;
+        File.WriteAllText(Path.Combine(root,"check.log"),"");
+        try {
+            var binary=Path.GetFullPath(args[0]);
+            var assembly=Assembly.LoadFrom(binary);
+            var app=new Application();
+            var notch=assembly.GetType("Island.Notch")!;
+            var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
+            win.Loaded+=async(_,_)=>{
+                try {
+                    await Test(win,assembly);
+                    Log("PASS");app.Shutdown(0);
+                }catch(Exception ex){Log(ex.ToString());app.Shutdown(1);}
+            };
+            return app.Run(win);
+        }catch(Exception e){Log(e.ToString());return 1;}
+    }
+    static async Task Test(Window win,Assembly assembly){
+        await Task.Delay(150);
+        var shell=(Grid)Get(win,"shell");
+        var shelf=Get(win,"shelf");
+        var files=(List<string>)shelf.GetType().GetProperty("Files")!.GetValue(shelf)!;
+        object Id(string name)=>Enum.Parse(assembly.GetType("Island.View")!,name);
+        void Go(string name)=>Call(win,"Go",Id(name));
+        void Put(string field,object value)=>win.GetType().GetField(field,Access)!.SetValue(win,value);
+        void Draw()=>Call(win,"Draw",false,false);
+        var dir=Directory.CreateDirectory(Path.Combine(root,"batch-"+Guid.NewGuid().ToString("N"))).FullName;
+        string a=Path.Combine(dir,"零件一.txt"),b=Path.Combine(dir,"测试资料.txt");
+        File.WriteAllText(a,"sample1");File.WriteAllText(b,"sample2");
+        var d=new DataObject(DataFormats.FileDrop,new string[]{a,b,a});
+        var ctor=typeof(DragEventArgs).GetConstructors(Access).First(x=>x.GetParameters().Any(p=>p.ParameterType==typeof(IDataObject)));
+        DragEventArgs Raise(RoutedEvent which, DragDropEffects effect){
+            object Arg(Type type){
+                if(type==typeof(IDataObject))return d;
+                if(type==typeof(DragDropKeyStates))return DragDropKeyStates.LeftMouseButton;
+                if(type==typeof(DragDropEffects))return effect;
+                if(type==typeof(Point))return new Point(30,5);
+                if(type==typeof(RoutedEvent))return which;
+                if(type.IsAssignableFrom(typeof(Grid)))return shell;
+                throw new InvalidDataException(type.Name);
+            }
+            var e=(DragEventArgs)ctor.Invoke(ctor.GetParameters().Select(p=>Arg(p.ParameterType)).ToArray());
+            e.RoutedEvent=which;
+            shell.RaiseEvent(e);return e;
+        }
+        Draw();win.UpdateLayout();
+        Yes(Raise(DragDrop.PreviewDragEnterEvent,DragDropEffects.Move).Effects==DragDropEffects.None,"Reject move-only drag");
+        Yes(Raise(DragDrop.PreviewDragEnterEvent,DragDropEffects.Copy|DragDropEffects.Move).Effects==DragDropEffects.Copy,"Accept file data as copy");
+        await Task.Delay(310);
+        Yes(Get(win,"view").ToString()=="Shelf"&&(bool)Get(win,"opened"),"Open shelf on drag enter");
+        Yes(Raise(DragDrop.PreviewDropEvent,DragDropEffects.Copy).Effects==DragDropEffects.Copy&&files.SequenceEqual(new[]{a,b}),"Two distinct references from three paths");
+        Call(shelf,"Finish",new[]{a},DragDropEffects.None);
+        Yes(files.Count==2,"Cancelled drop retained");
+        var dest=Directory.CreateDirectory(Path.Combine(dir,"accepted")).FullName;
+        var payload=new DataObject(DataFormats.FileDrop,new[]{a});
+        foreach(var file in (string[])payload.GetData(DataFormats.FileDrop)!)File.Copy(file,Path.Combine(dest,Path.GetFileName(file)));
+        Call(shelf,"Finish",new[]{a},DragDropEffects.Copy);
+        Yes(files.SequenceEqual(new[]{b})&&File.ReadAllText(Path.Combine(dest,Path.GetFileName(a)))=="sample1"&&File.ReadAllText(a)=="sample1","Copy payload in same volume, original survives");
+        var renamed=Path.Combine(dir,"结构说明.txt");
+        File.Move(b,renamed);
+        Draw();win.UpdateLayout();
+        Yes(files.Count==1&&!File.Exists(files.First())&&File.ReadAllText(renamed)=="sample2","Renamed reference kept");
+        static IEnumerable<DependencyObject> Children(DependencyObject node){
+            for(int n=0;n<VisualTreeHelper.GetChildrenCount(node);n++){var x=VisualTreeHelper.GetChild(node,n);yield return x;foreach(var y in Children(x))yield return y;}
+        }
+        Yes(Children(shell).OfType<TextBlock>().Any(t=>t.Text.StartsWith("已失效")),"Missing source label visible");
+        var clear=Children(shell).OfType<Button>().Single(t=>(t.Content as TextBlock)?.Text=="清空暂存");
+        clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Yes(files.Count==0&&File.ReadAllText(a)=="sample1"&&File.ReadAllText(renamed)=="sample2","UI clear leaves source files in place");
+        if(Path.GetPathRoot(Path.GetTempPath())!=Path.GetPathRoot(dir)){
+            var tmp=Path.Combine(Path.GetTempPath(),"IslandCheck-"+Guid.NewGuid().ToString("N")+".txt");
+            using(var temp=new FileStream(tmp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.ReadWrite|FileShare.Delete,4096,FileOptions.DeleteOnClose)){
+                temp.Write("temporary sample"u8);temp.Flush();
+                d=new DataObject(DataFormats.FileDrop,new string[]{tmp});
+                Raise(DragDrop.PreviewDragEnterEvent,DragDropEffects.Copy);
+                Raise(DragDrop.PreviewDropEvent,DragDropEffects.Copy);
+                Yes(files.Count==1&&files[0]==tmp,"Different volume file accepted");
+                var output=Path.Combine(dest,"cross-volume.txt");
+                using(var input=new FileStream(tmp,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+                using(var receiver=File.Create(output))input.CopyTo(receiver);
+                Call(shelf,"Finish",new[]{tmp},DragDropEffects.Copy);
+                Yes(files.Count==0&&File.Exists(tmp)&&File.ReadAllText(output)=="temporary sample","Cross volume simulated receiver, copy confirmed");
+            }
+            Yes(!File.Exists(tmp),"Temporary input automatically released");
+        }
+        var prefs=Get(win,"prefs");
+        var bj=assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null) as Array;
+        var place=bj!.GetValue(0);
+        object New(string type,params object?[] values)=>Activator.CreateInstance(assembly.GetType("Island."+type)!,values)!;
+        prefs.GetType().GetProperty("Place")!.SetValue(prefs,place);
+        prefs.GetType().GetProperty("Cached")!.SetValue(prefs,New("Reading",place,DateTimeOffset.Now,2,18,true));
+        Go("Home");Image(win,shell,"forecast");Call(win,"Collapse");Image(win,shell,"weather");
+        var sample=New("CodexState",true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",new[]{"整理装配图纸与明细表","导出本周复习资料"},true);
+        Put("agent",sample);Image(win,shell,"coding");Call(win,"Open",Id("Home"));Image(win,shell,"tasks");
+        Put("media",New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null));
+        Image(win,shell,"player");Call(win,"Collapse");Image(win,shell,"music");
+        Call(win,"Notify","微信 · 小林","图纸收到了，明天一起看。",0);Call(win,"Notify","已接通电源   72%","",1);
+        Image(win,shell,"notices");
+        Call(Get(win,"logic"),"Clear");
+        Call(win,"Open",Id("Shelf"));
+        files.Add(a);files.Add(renamed);
+        Image(win,shell,"shelf-full");files.Clear();Go("Clipboard");
+        Put("clipboard",new[]{"设计图纸已导出","今天 15:30 和小组成员一起核对装配尺寸"});Put("clipStatus","");
+        Image(win,shell,"clipboard");
+        Go("Tools");Image(win,shell,"tools");Go("Settings");Put("startup","已关闭");Image(win,shell,"settings");
+        Yes(Directory.GetFiles(root,"*.png").Length>=10,"Live rendered pages");
+    }
+}

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+         xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 uap5 uap7 rescap">
+  <Identity Name="Local.DesktopIsland" Publisher="CN=Desktop Island Local" ProcessorArchitecture="x64" Version="1.0.0.0"/>
+  <Properties>
+    <DisplayName>灵动岛</DisplayName>
+    <PublisherDisplayName>Desktop Island Local</PublisherDisplayName>
+    <Logo>Assets\Logo50.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources>
+    <Resource Language="zh-CN"/>
+  </Resources>
+  <Applications>
+    <Application Id="Island" Executable="Island.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="灵动岛" Description="从屏幕顶部查看音乐、Codex 任务、天气和消息"
+          BackgroundColor="transparent" Square44x44Logo="Assets\Logo44.png" Square150x150Logo="Assets\Logo150.png"/>
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask" Executable="Island.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="IslandStartup" Enabled="false" DisplayName="灵动岛"/>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient"/>
+    <uap3:Capability Name="userNotificationListener"/>
+    <uap7:Capability Name="globalMediaControl"/>
+    <rescap:Capability Name="runFullTrust"/>
+    <DeviceCapability Name="location"/>
+  </Capabilities>
+</Package>

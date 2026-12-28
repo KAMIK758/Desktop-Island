@@ -1,0 +1,46 @@
+# 从源码构建
+
+## 环境
+
+- Windows 11 x64，内部版本 22621 或更新。
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 与 [PowerShell 7](https://github.com/PowerShell/PowerShell/releases)，建议使用最新稳定补丁版本。
+- 首次还原需要访问 NuGet。打包脚本还会下载固定版本的微软 Windows SDK BuildTools 并验证包摘要和工具签名。
+
+请在对应标签的源码根目录打开 PowerShell 7。只想阅读或修改界面时，可以先单独编译主程序。
+
+```powershell
+dotnet build ./src/Island/Island.csproj -c Release
+pwsh -NoProfile -File ./build.ps1 -PublishOnly
+```
+
+第二条命令生成独立的 win-x64 目录，并输出实际位置。直接运行其中的 Island.exe 不需要导入打包证书。依赖 MSIX 身份的系统功能可能受限。测试前请从托盘退出另一个正在运行的版本。
+
+## 运行测试
+
+```powershell
+dotnet run --project ./codextest/CodexTest.csproj -c Release
+dotnet build ./bridgetest/BridgeTest.csproj -c Release
+dotnet build ./nativetest/NativeTest.csproj -c Release
+```
+
+第一条命令默认使用测试数据。另两条仅编译集成测试工具。请先阅读对应目录下的 `Program.cs` 再运行桌面测试。部分模式会操作窗口、系统媒体、通知、设备或读取本地会话状态，适合独立的测试账户。不要上传含个人信息的输出。
+
+## 构建本地安装程序
+
+```powershell
+pwsh -NoProfile -File ./build.ps1
+```
+
+脚本从干净的发布目录创建自包含程序，生成 MSIX 并进行签名，校验文件后运行安装器的 `--verify-only`。这一步不会安装应用或导入信任。Windows 自带的 .NET Framework 编译器用于生成安装引导程序。
+
+- `dist/Desktop-Island-win-x64.exe` 是自包含的安装器。
+- `dist/Install.zh-CN.txt` 记录该次构建的校验值、证书信息与卸载步骤。
+- `packaging/` 为中间目录。仅在构建时需要的一次性私钥在签名后清理，构建被强行终止时请检查是否有残留。不要提交或打包整个工作目录。
+
+每次签名都会改变文件摘要。可重复执行构建步骤，不保证两次生成的安装包逐字节相同。手动安装前请先看[证书和系统影响](SECURITY.md)。
+
+## 版本与来源
+
+每个 `vX.Y.Z` 对应一份独立历史源码快照，按语义版本顺序整理后集中导入。提交时间代表公开整理时间。各版沿用对应应用实现，重写了发布说明和构建输出，清理了本地路径、测试样本、旧签名记录等，并在适用的版本换用原创助手图形。打包所需的发布目录、用户偏好、个人图标和真实使用记录均不在源码中。公开安装器由 GitHub 的临时 Windows 环境从对应标签构建。
+
+维护者可在主分支查看 [发布工作流](https://github.com/KAMIK758/Desktop-Island/tree/main/.github/workflows)。设计变更请同时更新应用项目、应用清单及安装程序中的版本。

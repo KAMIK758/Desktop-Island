@@ -1,0 +1,97 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+namespace Island;
+internal partial class Notch
+{
+    DateTimeOffset nextRefresh=DateTimeOffset.MaxValue;
+    bool weatherBusy,locating,offline;
+    int weatherRequest,searchId;
+    string cityQuery="",cityNotice="";
+    Place[]? matches;
+    Reading? Current=>prefs.Cached?.Fresh(prefs.Place,DateTimeOffset.Now)==true?prefs.Cached:null;
+    void WeatherChanged(){
+        if(!closing&&((mode==Mode.Weather&&(!opened||view==View.Home))||(opened&&view==View.Location)))Draw();
+    }
+    void SetPlace(Place p){
+        weatherRequest++;searchId++;weatherBusy=false;offline=false;
+        prefs.AskLocation=false;prefs.Place=p;prefs.Cached=null;
+        cityNotice="";cityQuery="";matches=null;
+        Save();WeatherChanged();_=RefreshWeather();
+    }
+    async Task RefreshWeather(){
+        if(test||closing||weatherBusy||prefs.Place is not {} p)return;
+        int req=++weatherRequest;
+        weatherBusy=true;WeatherChanged();
+        try {
+            var w=await weather.Fetch(p);
+            if(req==weatherRequest&&!closing){prefs.Cached=w;offline=false;Save();}
+        }catch{if(req==weatherRequest)offline=true;}
+        finally{
+            if(req==weatherRequest&&!closing){
+                nextRefresh=DateTimeOffset.Now.AddMinutes(offline?5:30);
+                weatherBusy=false;WeatherChanged();
+            }
+        }
+    }
+    async void Locate(){
+        if(test||locating)return;
+        modal=true;locating=true;prefs.AskLocation=false;Save();
+        cityNotice="正在获取一次位置…";Draw();
+        try {
+            var p=await WeatherService.Locate();
+            if(p==null)cityNotice="未获定位权限，可以在下方搜索城市。";
+            else SetPlace(p);
+        }catch{cityNotice="无法定位，请手动选择城市。";}
+        finally{locating=false;modal=false;WeatherChanged();}
+    }
+    async void Search(){
+        var q=cityQuery.Trim();int id=++searchId;
+        cityNotice="正在查找…";matches=[];Draw();
+        try{
+            var places=await weather.Find(q);
+            if(id!=searchId)return;
+            matches=places;
+            cityNotice=matches.Length==0?"没有找到，试试省略市、县等后缀。":"";
+        }catch{if(id==searchId)cityNotice="搜索暂不可用，请稍后重试或选常用城市。";}
+        if(opened&&view==View.Location&&id==searchId)Draw();
+    }
+    FrameworkElement WeatherPage()
+    {
+        if(prefs.Place==null){
+            var empty=Stack(Text("先选一个天气位置",18,White,true),Space(0,6),Text("仅查询一次位置，天气服务接收约 0.1° 精度的坐标。",12,Grey),
+                Space(0,13),Row(Btn(Text(locating?"定位中…":"使用当前位置",13,Ink,true),Locate,Mint,null,170,35),Space(12),Btn("手动选城市",()=>Go(View.Location),Muted,null,170,35)));
+            if(cityNotice!="")empty.Children.Add(MarginOf(Text(cityNotice,12,Orange),0,8));
+            if(media is {Playing:false})empty.Children.Add(ResumeRow());
+            return empty;
+        }
+        var w=Current;
+        var subtitle=weatherBusy?"正在刷新…":w==null?"暂时无法获取天气":$"{(offline?"离线缓存":"更新于")}  {w.Time.LocalDateTime:HH:mm}";
+        var p=Stack(Split(Row(WeatherArt(w,54),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),Text(WeatherLabel,13,Grey))),Text(w?.Temp??"—",33,Gold,true)),
+            MarginOf(Split(Text(subtitle,12,Grey),Row(Symbol("\uE72C","刷新天气",async()=>await RefreshWeather(),Grey,14),Space(5),Btn(Text("更换地点",12),()=>Go(View.Location),Muted))),0,8),
+            Credit());
+        if(media is {Playing:false})p.Children.Add(ResumeRow());
+        return p;
+    }
+    FrameworkElement Credit(){
+        var b=Btn(Text("天气  Open-Meteo   ·   城市  GeoNames   ↗",11.5,Dim),()=>Launch("https://open-meteo.com/"),null,"数据来源",double.NaN,23);
+        b.Padding=new(0);b.HorizontalAlignment=HorizontalAlignment.Left;return b;
+    }
+    FrameworkElement LocationPage(){
+        var q=Input(cityQuery,270,50);
+        q.TextChanged+=(_,_)=>cityQuery=q.Text;
+        q.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;Search();}};
+        var p=Stack(Split(Stack(Text(prefs.Place?.Label??"尚未选择",15,White,true,190),Space(0,3),Text(Current is {} w?w.Name+"  "+w.Temp:WeatherLabel,12,Gold)),Btn(Text(locating?"定位中…":prefs.AskLocation?"使用当前位置":"重新定位",13,Mint),Locate,Selection)),Space(0,10),
+            Text("输入城市名，或授权一次定位。仅发送约 0.1° 精度的坐标。",12,Grey),Space(0,7),
+            Row(q,Space(9),Btn(Text("搜索",13,Ink,true),Search,Mint,null,73,32)),Space(0,8));
+        if(cityNotice!="")p.Children.Add(MarginOf(Text(cityNotice,12,Orange),0,0,0,6));
+        var cities=new WrapPanel{Width=336};
+        var options=matches is {Length:>0}?matches:WeatherService.Popular;
+        bool popular=options==WeatherService.Popular;
+        foreach(var city in options){
+            var button=Btn(Text(city.Label,12.5,White,false,popular?70:314),()=>SetPlace(city),Muted,city.Label,popular?78:328,29);
+            cities.Children.Add(MarginOf(button,0,3,5,3));
+        }
+        p.Children.Add(Scroll(cities,141));p.Children.Add(Credit());return p;
+    }
+}
