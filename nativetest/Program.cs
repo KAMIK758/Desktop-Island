@@ -133,15 +133,60 @@ static class Integration
                     nint lp=(int)Math.Round(p.X*scale)|((int)Math.Round(p.Y*scale)<<16);
                     Yes(PostMessage(hwnd,0x207,16,lp)&&PostMessage(hwnd,0x208,0,lp),"Directed middle click");
                 }
-                Click();await Task.Delay(130);
+                Click();await Task.Delay(265);
+                Yes((bool)Get(n,"choiceFeedbackSlim")==false&&((Border)Get(n,"choiceFeedback")).Opacity>.8,"Summary animation shown");
                 Move(mid+420,b.Top+290);await Task.Delay(470);
                 Yes(Shape()=="Compact","Leave retains summary");
                 Move(mid,b.Top);await Task.Delay(450);
                 Yes(Shape()=="Peek","Summary top edge produces preview");
                 Move(mid,b.Top+(int)(scale*23));await Task.Delay(100);
-                Click();await Task.Delay(130);
+                Click();await Task.Delay(265);
+                Yes((bool)Get(n,"choiceFeedbackSlim")&&((Border)Get(n,"choiceFeedback")).Opacity>.8,"Strip animation shown");
                 Move(mid+420,b.Top+290);await Task.Delay(460);
                 Yes(Shape()=="Bar","Middle on preview restores bar");
+                // The probe only posts to its own HWND, with a dummy callback instead of a player.
+                var sent=new List<string>();
+                n.GetType().GetField("testTransport",Access)!.SetValue(n,(Action<string>)sent.Add);
+                object Session(bool playing)=>Activator.CreateInstance(n.GetType().Assembly.GetType("Island.MediaInfo")!,
+                    new object?[]{"本地演示","示例歌手",playing,TimeSpan.FromSeconds(32),TimeSpan.FromSeconds(76),true,true,true,null})!;
+                Call(n,"Music",Session(true));
+                Move(mid,b.Top);await Task.Delay(495);
+                bool PanelFree()=>Shape()=="Peek"&&!(bool)Get(n,"opened");
+                void Wheel(int delta){
+                    Yes(WindowFromPoint(last)==hwnd&&System.Windows.Forms.Cursor.Position==last,"Wheel over probe");
+                    Yes(PostMessage(hwnd,0x20A,delta<<16,(last.X&65535)|(last.Y<<16)),"Native wheel");
+                }
+                Yes(PanelFree()&&Get(n,"media")!=null,"Song ready in hover");
+                Wheel(-120);await Task.Delay(480);
+                Log("After native wheel "+Shape()+" player="+Get(n,"hoverView").ToString());
+                Yes(PanelFree()&&Get(n,"hoverView").ToString()=="Player","Top pixel wheel opens only the player preview");
+                static IEnumerable<Button> Buttons(DependencyObject el){
+                    if(el is Button b)yield return b;
+                    for(int i=0;i<VisualTreeHelper.GetChildrenCount(el);i++){
+                        foreach(var child in Buttons(VisualTreeHelper.GetChild(el,i)))yield return child;
+                    }
+                }
+                async Task Key(string name,string cmd){
+                    var key=Buttons(n).Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)==name);
+                    var screen=key.PointToScreen(new Point(key.ActualWidth/2,key.ActualHeight/2));
+                    Move((int)screen.X,(int)screen.Y);await Task.Delay(90);
+                    int previous=sent.Count;
+                    Yes(WindowFromPoint(last)==hwnd&&System.Windows.Forms.Cursor.Position==last,"Key target "+name);
+                    var pt=n.PointFromScreen(new Point(last.X,last.Y));
+                    nint lp=(int)Math.Round(pt.X*scale)|((int)Math.Round(pt.Y*scale)<<16);
+                    if(!PostMessage(hwnd,0x201,1,lp))throw new Exception("press");
+                    await Task.Delay(65);
+                    if(!PostMessage(hwnd,0x202,0,lp))throw new Exception("release");
+                    await Task.Delay(125);
+                    Yes(PanelFree()&&sent.Count==previous+1&&sent.Last()==cmd,"Direct "+name+" / "+Shape()+" commands="+sent.Count);
+                }
+                await Key("上一曲","prev");await Key("下一曲","next");await Key("暂停","toggle");
+                Call(n,"Music",Session(false));await Task.Delay(170);
+                await Key("播放","toggle");
+                Wheel(120);await Task.Delay(335);
+                Yes(PanelFree()&&Get(n,"hoverView").ToString()=="Apps","Wheel up opens favorites");
+                Move(mid+420,b.Top+290);await Task.Delay(440);
+                Call(n,"Music",new object[]{null!});
                 if(n!=main)n.Opacity=0;
             }
         }finally{
@@ -367,6 +412,21 @@ static class Integration
         Put("desktop",Enum.Parse(assembly.GetType("Island.Desktop")!,"Slim"));
         Put("peek",true);
         CheckView("max-window","Peek",false);
+        if(renderSamples){
+            var directory=Directory.CreateDirectory(Path.Combine(root,"choice-loop")).FullName;
+            const int frames=54;
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            for(int i=0;i<frames;i++){
+                int delay=(int)(i*40-clock.Elapsed.TotalMilliseconds);
+                if(delay>0)await Task.Delay(delay);
+                if(i==4||i==31)Call(win,"ShowChoiceFeedback",i==4);
+                Image(win,shell,Path.Combine(directory,$"frame-{i:0000}"),false);
+                if(i==12||i==39)Image(win,shell,i==12?"choice-bar":"choice-wide",false);
+            }
+            File.WriteAllText(Path.Combine(directory,"count.txt"),frames.ToString());
+            Log($"Captured choice-loop: {frames} native frames");
+        }
+        Call(win,"HideChoiceFeedback");
         Put("maxOwner",Activator.CreateInstance(key)!);
         Put("desktop",Enum.Parse(assembly.GetType("Island.Desktop")!,"Normal"));
         Put("peek",false);
@@ -377,5 +437,26 @@ static class Integration
         Weather(place);Put("agent",sample);
         Put("media",song);
         Pair("music",true);
+        Call(win,"Collapse");
+        SetPref("Floating",true);
+        Put("peek",true);
+        Draw();win.UpdateLayout();
+        void Wheel(int delta){
+            shell.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,delta){
+                RoutedEvent=Mouse.PreviewMouseWheelEvent});
+        }
+        Wheel(-120);await Task.Delay(390);
+        Image(win,shell,"hover-player");
+        Yes(Get(win,"hoverView").ToString()=="Player"&&Children(shell).OfType<Button>().Count()==3,"Hover player has exactly three controls");
+        Wheel(120);await Task.Delay(360);Image(win,shell,"favorites-empty");
+        var launch=(List<string>)prefs.GetType().GetProperty("Launch")!.GetValue(prefs)!;
+        var dirSystem=Environment.SystemDirectory;
+        var choices=new[]{"notepad.exe","calc.exe","Taskmgr.exe","SnippingTool.exe","mstsc.exe","cmd.exe","control.exe","charmap.exe"};
+        launch.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"));
+        launch.AddRange(choices.Select(f=>Path.Combine(dirSystem,f)).Where(File.Exists).Take(7));
+        Draw();win.UpdateLayout();await Task.Delay(490);Image(win,shell,"hover-apps");
+        Yes(Get(win,"hoverView").ToString()=="Apps"&&Children(shell).OfType<Image>().Count()>=3,"Favorites use real executable icons");
+        Call(win,"Open",Id("Tools"));Image(win,shell,"favorites-editor");
+        launch.Clear();
     }
 }

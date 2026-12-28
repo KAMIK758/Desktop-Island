@@ -11,7 +11,7 @@ internal partial class Notch
     Place[]? matches;
     Reading? Current=>prefs.Cached?.Fresh(prefs.Place,DateTimeOffset.Now)==true?prefs.Cached:null;
     void WeatherChanged(){
-        Each(n=>{if(n.SummaryVisible||(n.opened?n.view==View.Location:n.mode==Mode.Weather))n.Draw();});
+        Each(n=>{if(n.SummaryVisible||(n.opened?n.view==View.Location:!n.peek&&n.mode==Mode.Weather))n.Draw();});
     }
     void SetPlace(Place p){
         leader.weatherRequest++;searchId++;leader.weatherBusy=false;leader.offline=false;

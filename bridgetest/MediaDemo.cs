@@ -10,6 +10,9 @@ namespace Island;
 
 internal sealed partial class WindowsBridge
 {
+    // Private test harness only. Never select or control a user's current session.
+    public void BindTest(GlobalSystemMediaTransportControlsSession? session) => Select(session);
+
     public Task OnlyMusic()
     {
         _ui = Dispatcher.CurrentDispatcher;
@@ -24,12 +27,12 @@ internal static class MediaDemo
     static MediaInfo? current;
     static int received, previous, paused, started;
 
-    public static void Run()
+    public static void Run(bool isolated=false)
     {
         var ui = Dispatcher.CurrentDispatcher;
         ui.BeginInvoke(new Action(async () =>
         {
-            try { await Verify(); }
+            try { await Verify(isolated); }
             catch (Exception e)
             {
                 Console.WriteLine("Demo failed: " + e.GetType().Name + " " + e.HResult.ToString("X8") + "\n" + e.StackTrace);
@@ -50,10 +53,12 @@ internal static class MediaDemo
         throw new Exception(label);
     }
 
-    static async Task Verify()
+    static async Task Verify(bool isolated)
     {
         var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        if (manager.GetSessions().Count != 0) { Console.WriteLine("Busy, skipping."); return; }
+        string marker=Guid.NewGuid().ToString("N");
+        var existing=manager.GetSessions().Select(s=>s.SourceAppUserModelId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!isolated&&existing.Count != 0) { Console.WriteLine("Busy, skipping."); return; }
         using var player = new MediaPlayer(); // Metadata only; never set a source or call Play.
         player.CommandManager.IsEnabled = false;
         var control = player.SystemMediaTransportControls;
@@ -80,6 +85,7 @@ internal static class MediaDemo
             updater.Type = MediaPlaybackType.Music;
             updater.MusicProperties.Artist = Artist;
             updater.MusicProperties.Title = Title;
+            if(isolated)updater.MusicProperties.AlbumTitle=marker;
             var image = BitmapSource.Create(4,4,96,96,PixelFormats.Bgra32,null,Enumerable.Repeat((byte)255,64).ToArray(),16);
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(image));
@@ -98,6 +104,39 @@ internal static class MediaDemo
                 StartTime = TimeSpan.Zero, EndTime = TimeSpan.FromSeconds(150),
                 MinSeekTime=TimeSpan.Zero, MaxSeekTime=TimeSpan.FromSeconds(150), Position=TimeSpan.FromSeconds(42)
             });
+            if(isolated){
+                control.PlaybackStatus=MediaPlaybackStatus.Paused;
+                GlobalSystemMediaTransportControlsSession? mine=null;
+                for(int i=0;i<40&&mine==null;i++){
+                    await Task.Delay(100);
+                    foreach(var item in manager.GetSessions()){
+                        if(existing.Contains(item.SourceAppUserModelId))continue;
+                        var meta=await item.TryGetMediaPropertiesAsync();
+                        if(meta.AlbumTitle==marker&&meta.Artist==Artist&&meta.Title==Title){
+                            mine=item;break;
+                        }
+                    }
+                }
+                if(mine==null)throw new InvalidOperationException("Test session not found");
+                Console.WriteLine("PASS isolated Windows session identified");
+                using var probe=new WindowsBridge();
+                probe.BindTest(mine);
+                async Task Direct(string code,Func<bool> ack){
+                    var meta=await mine.TryGetMediaPropertiesAsync();
+                    if(meta.AlbumTitle!=marker||meta.Title!=Title||meta.Artist!=Artist)throw new InvalidOperationException("Unexpected player");
+                    await probe.ControlAsync(code);
+                    await Expect("isolated "+code,ack);
+                }
+                try{
+                    await Direct("next",()=>Volatile.Read(ref received)==1);
+                    await Direct("prev",()=>Volatile.Read(ref previous)==1);
+                    await Direct("toggle",()=>Volatile.Read(ref started)==1);
+                    control.PlaybackStatus=MediaPlaybackStatus.Playing;
+                    await Expect("isolated state playing",()=>mine.GetPlaybackInfo().PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
+                    await Direct("toggle",()=>Volatile.Read(ref paused)==1);
+                }finally{probe.BindTest(null);}
+                return;
+            }
             control.PlaybackStatus = MediaPlaybackStatus.Playing;
             await Expect("Windows accepted demo session", () => manager.GetSessions().Count == 1);
             using var bridge = new WindowsBridge();

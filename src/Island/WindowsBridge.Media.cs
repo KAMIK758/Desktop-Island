@@ -46,6 +46,8 @@ internal sealed partial class WindowsBridge
         }
         catch { accepted = false; }
         if (!accepted && !_closed) Post(() => SystemNotice?.Invoke("播放器暂未响应"));
+        // Some players skip MediaPropertiesChanged on a manual track change.
+        if (accepted && action is ("prev" or "next")) Interlocked.Exchange(ref _propertiesChanged, 1);
         Signal(_musicWake);
     }
 

@@ -66,7 +66,18 @@ internal partial class Notch
                 var peekHeight=n.end.Height;
                 Middle(n,true);
                 Assert(!n.UseSlim&&n.peek&&windowChoices.Count==1&&prefs.MaxSlim,"Middle click on bridge keeps preview and global setting");
-                Preview(n,false);var compactHeight=n.end.Height;
+                Assert(n.choiceFeedbackSlim==false&&n.choiceFeedback is {IsHitTestVisible:false}&&n.end.Height==peekHeight,
+                    "Summary glyph does not alter preview height or take input");
+                await Task.Delay(310);
+                Assert(n.choiceFeedback!.Opacity>.85&&Math.Abs(n.choiceScale.ScaleY-1)<.01,"Animated summary glyph");
+                Middle(n);await Task.Delay(60);Middle(n);await Task.Delay(65);Middle(n);await Task.Delay(295);
+                Assert(n.choiceFeedbackSlim==true&&n.choiceScale.ScaleY<.3&&n.choiceDetail.Opacity<.01&&n.UseSlim,"Repeated presses reverse into strip");
+                await Task.Delay(480);
+                Assert(n.choiceFeedbackSlim==null&&n.choiceFeedback!.Visibility==Visibility.Collapsed,"Feedback disappears automatically");
+                Middle(n);
+                Preview(n,false);
+                Assert(n.choiceFeedbackSlim==null,"Leaving preview cancels feedback");
+                var compactHeight=n.end.Height;
                 Assert(n.shape==Shape.Compact&&n.InTopZone(At(0,0))&&!n.InTopZone(At(n.topWidth/2+2,0))
                     &&!n.OverInteractiveArea(At(0,CapsuleGap+compactHeight+1)),"Summary persists without enlarging bottom edge");
                 var second=await Position(b,work);

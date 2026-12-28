@@ -59,13 +59,7 @@ internal partial class Notch
         if(next==prefs.MaxSlim)leader.windowChoices.Remove(current);
         else leader.windowChoices[current]=next;
         leader.WatchWindowChoices();
-        Each(n=>{if(n.maxOwner==current)n.Draw();});
-    }
-    void AddWindowHint(StackPanel block){
-        if(!CanChoose)return;
-        block.Children.Add(Divider());
-        block.Children.Add(Split(Text(UseSlim?"此窗口 · 细条":"此窗口 · 常驻摘要",12,Mint),
-            Text(UseSlim?"中键切为常驻摘要":"中键切为细条",12,Grey)));
+        ShowChoiceFeedback(next);
     }
 
     const double CapsuleGap=8;
@@ -129,6 +123,7 @@ internal partial class Notch
                 peek=true;Draw();leader.SyncMessagePause();
             }
         };
+        surface.PreviewMouseWheel+=PreviewWheel;
         surface.PreviewMouseDown+=(_,e)=>{
             if(e.ChangedButton!=MouseButton.Middle||!CanChoose||shape!=Shape.Peek||!peek)return;
             e.Handled=true;

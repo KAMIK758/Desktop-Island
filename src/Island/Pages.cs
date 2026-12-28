@@ -87,13 +87,7 @@ internal partial class Notch
             positionText=Text("",11,Grey);
             p.Children.Add(Split(positionText,Text(Format(m.Duration),11,Grey)));UpdateProgress();
         }else p.Children.Add(Space(0,14));
-        Button MediaBtn(string glyph,string name,string cmd,bool on,bool center=false){
-            var b=Symbol(glyph,name,async()=>{if(!test)await bridge.ControlAsync(cmd);},center?Ink:White,center?20:17,center?White:null,center?41:36);
-            b.IsEnabled=on;return b;
-        }
-        p.Children.Add(Center(Row(MediaBtn("\uE892","上一曲","prev",m.CanPrevious),Space(30),
-            MediaBtn(m.Playing?"\uE769":"\uE768",m.Playing?"暂停":"播放","toggle",m.CanToggle,true),Space(30),
-            MediaBtn("\uE893","下一曲","next",m.CanNext))));
+        p.Children.Add(Center(TransportControls(m)));
         return p;
     }
     bool dragOpen;
@@ -202,16 +196,7 @@ internal partial class Notch
         }
         if(toolStatus!="")p.Children.Add(MarginOf(Text(toolStatus,12,Orange),0,7));
         p.Children.Add(Divider());
-        p.Children.Add(Split(Text("快捷启动",13,Grey,true),Btn(Text("＋ 添加应用",12,Mint),AddApp)));
-        var apps=Stack();
-        foreach(var path in prefs.Launch){
-            var label=System.IO.Path.GetFileNameWithoutExtension(path);
-            var button=Btn(Row(Icon("\uE8A7",15,Mint),Space(9),Text(label,13,White,false,244)),()=>{
-                if(File.Exists(path)&&Launch(path)){toolStatus="";Collapse();}else {toolStatus="无法启动，请移除后重新添加";Draw();}
-            },Muted,path);button.HorizontalContentAlignment=HorizontalAlignment.Left;
-            apps.Children.Add(MarginOf(Split(button,Symbol("\uE711","移除快捷方式",()=>{prefs.Launch.Remove(path);toolStatus="";Save();Draw();},Grey,13)),0,4));
-        }
-        if(prefs.Launch.Count>0)p.Children.Add(Scroll(apps,128));
+        p.Children.Add(FavoriteManager());
         p.Children.Add(MarginOf(Split(Btn(Row(Icon("\uEC4F",14,Orange),Space(7),Text(media==null?"音乐控制":"打开播放器",13)),()=>Go(View.Player),Muted,null,171,36),
             Btn(Row(Icon("\uE823",15,Blue),Space(7),Text("日常提醒")),ShowWellness,Muted,null,171,36)),0,10));
         return p;
@@ -221,10 +206,9 @@ internal partial class Notch
         if(test)return;
         modal=true;
         try {
-            var dialog=new OpenFileDialog{Filter="应用程序 (*.exe)|*.exe",CheckFileExists=true,Title="添加快捷启动"};
-            if(dialog.ShowDialog(this)==true&&!prefs.Launch.Contains(dialog.FileName,StringComparer.OrdinalIgnoreCase)){
-                prefs.Launch.Add(dialog.FileName);toolStatus="";Save();Draw();
-            }
+            var dialog=new OpenFileDialog{Filter="应用程序 (*.exe)|*.exe",CheckFileExists=true,
+                Title="添加常用应用",Multiselect=true};
+            if(dialog.ShowDialog(this)==true)AddFavorites(dialog.FileNames);
         }finally{modal=false;}
     }
     FrameworkElement SettingsPage()
@@ -253,7 +237,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.3",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.4",12,Grey),0,8,0,5));
         return p;
     }
 }

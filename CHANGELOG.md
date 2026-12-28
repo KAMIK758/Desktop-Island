@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.4](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.4) · 滚轮切换音乐和常用应用
+
+- 预览中向下滚动进入播放器，向上滚动访问可自定义的应用列表。
+- 支持直接切歌和暂停。中键切换改为短暂动画反馈。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.4) · [与 v1.2.3 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.3...v1.2.4)
+
 ## [v1.2.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.3) · 最大化窗口的顶边手势
 
 - 胶囊向上补齐最大化窗口的悬停区域，中键可切换当前窗口的摘要与细条。

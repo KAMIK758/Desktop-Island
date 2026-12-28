@@ -44,7 +44,7 @@ internal sealed record InstalledChat(ChatApp Kind,string Path,ImageSource? Icon)
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="PrivateExtractIconsW")]
     static extern uint Extract(string file,int index,int x,int y,out nint hIcon,out uint iconId,uint count,uint flags);
     [DllImport("user32.dll")]static extern bool DestroyIcon(nint h);
-    static ImageSource? FileIcon(string file){
+    internal static ImageSource? FileIcon(string file){
         nint native=0;
         try{
             if(Extract(file,0,64,64,out native,out _,1,0)!=1||native==0)return null;

@@ -128,8 +128,14 @@ internal partial class Notch : Window
         if((!test||screenCheck)&&msg==0x2e0)Ui(SetPosition);
         if(!test&&(msg==0x7e||msg==0x1a))leader.QueueDisplays();
         if(msg==0x21&&!opened){handled=true;return 3;}
-        if(msg==0x84){
+        // A WS_EX_NOACTIVATE overlay may receive a native wheel message
+        // before WPF has updated its mouse target, especially at the top gap.
+        if(msg==0x84||msg==0x20A){
             var point=PointFromScreen(new Point(unchecked((short)(long)lp),unchecked((short)((long)lp>>16))));
+            if(msg==0x20A){
+                handled=WheelAtPoint(unchecked((short)((long)wp>>16)),point);
+                return 0;
+            }
             if(!OverInteractiveArea(point)){handled=true;return -1;}
         }
         return 0;
@@ -151,6 +157,7 @@ internal partial class Notch : Window
         var d=InspectDesktop(out var owner);
         if(d==desktop&&owner==maxOwner)return;
         bool keepPreview=d==Desktop.Slim&&desktop==Desktop.Slim&&peek&&owner.Valid;
+        if(owner!=maxOwner)HideChoiceFeedback();
         desktop=d;maxOwner=owner;
         if(!keepPreview){peek=false;hover.Stop();leave.Stop();}
         Draw();

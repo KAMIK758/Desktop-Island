@@ -18,6 +18,7 @@ static class Smoke
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Contains("--isolated-media")) { MediaDemo.Run(true); return; }
         if (args.Contains("--media-demo")) { MediaDemo.Run(); return; }
         if (args.Contains("--notification-sources")) { NotificationProbe.Run(); return; }
         if (args.Contains("--notifications-test"))

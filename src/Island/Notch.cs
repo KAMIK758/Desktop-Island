@@ -84,6 +84,7 @@ internal partial class Notch
         if(closing)return;
         var prev=shape;
         shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
+        if(shape!=Shape.Peek){HideChoiceFeedback();ResetPreview();}
         double pad=(prefs.Floating||shape==Shape.Panel)&&shape is not (Shape.Bar or Shape.Hidden)?2:0;
         content.Margin=new Thickness(0,pad,0,pad);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
@@ -161,12 +162,12 @@ internal partial class Notch
     {
         var old=media;media=m;mediaAt=Now;
         if(m!=null&&old!=null&&old.Title==m.Title&&old.Artist==m.Artist&&old.Duration==m.Duration&&old.Playing==m.Playing&&old.CanToggle==m.CanToggle&&old.CanNext==m.CanNext&&old.CanPrevious==m.CanPrevious&&old.Cover==m.Cover){UpdateProgress();return;}
-        if(!opened||view is View.Home or View.Player or View.Tools)Draw();
+        if(!previewApps&&(!opened||view is View.Home or View.Player or View.Tools))Draw();
     }
     void Agent(CodexState s)
     {
         agent=s;
-        if(SummaryVisible||(!opened&&mode!=Mode.Music))Draw();
+        if(SummaryVisible||(!opened&&!peek&&mode!=Mode.Music))Draw();
         else SyncLight(); // Music and unrelated panels still reflect work without rebuilding controls.
     }
     void Tick()
@@ -215,7 +216,7 @@ internal partial class Notch
         if(earliest==long.MaxValue)return;
         expiry.Interval=TimeSpan.FromMilliseconds(Math.Max(10,earliest-Now));expiry.Start();
     }
-    bool SummaryVisible=>peek||(opened&&view is View.Home or View.Player);
+    bool SummaryVisible=>peek&&hoverView==HoverView.Overview||(opened&&view is View.Home or View.Player);
     string TaskLabel=>agent.Titles.Length>0?agent.Titles[0]:(!agent.Connected?"任务状态暂不可用":agent.Status=="暂无任务"?"暂无 Codex 任务":agent.Status);
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
     string WeatherLabel=>Current==null?(prefs.Place==null?"设置天气":leader.weatherBusy?"正在更新":"天气暂不可用"):Current.Name;
@@ -235,28 +236,6 @@ internal partial class Notch
         if(logic.Quiet)row.Children.Add(MarginOf(Icon("\uE708",12,Grey),10));
         else if(logic.Pending.Count>0)row.Children.Add(MarginOf(PendingApps(),8));
         return Center(MarginOf(row,16,6,16,9));
-    }
-    FrameworkElement Preview()
-    {
-        if(mode==Mode.Weather){
-            var weather=Split(Row(WeatherArt(Current,35),Space(12),Stack(Text(WeatherLabel,14,White,true),
-                Space(0,3),Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,176))),Text(Current?.Temp??"",18,Gold,true));
-            var block=Stack(weather);
-            block.Width=286;
-            AddPending(block);
-            AddWindowHint(block);
-            return MarginOf(block,20,11,20,15);
-        }
-        var p=Stack();p.Width=FullWidth;
-        if(mode==Mode.Music){
-            var artist=string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist;
-            p.Children.Add(Split(Row(Cover(media,38),Space(12),Stack(Text(media.Title,14,White,true,252),
-                Space(0,3),Text(artist,12,Grey,false,252))),Wave()));
-            p.Children.Add(Divider());
-        }
-        if(agent.Running){p.Children.Add(CodexSummary());p.Children.Add(Divider());}
-        p.Children.Add(WeatherSummary(false));AddPending(p);AddWindowHint(p);
-        return MarginOf(p,20,11,20,14);
     }
     FrameworkElement CodexSummary()
     {
