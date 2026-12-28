@@ -131,6 +131,7 @@ static partial class Integration
             property!.SetValue(state,(bits&4)!=0);
             Call(main,"SetPrivacy",state,motion);
         }
+        if(mode=="--water-return"){WaterReturn(peers,Send);return;}
         if(mode=="--location-replay"){await LocationReplay(a,peers,Send);return;}
         Yes(peers.Length==System.Windows.Forms.Screen.AllScreens.Length,"fixture covers all attached displays");
         foreach(var n in peers){

@@ -211,7 +211,7 @@ static partial class Integration
             bool panel=args.Length==2&&args[1] is "--panel" or "--panel-waterfall";
             bool pending=args.Length==2&&args[1]=="--pending";
             bool privacy=args.Length==2&&args[1]=="--privacy";
-            bool location=args.Length==2&&args[1] is "--location" or "--location-signal" or "--location-observe" or "--location-replay";
+            bool location=args.Length==2&&args[1] is "--location" or "--location-signal" or "--location-observe" or "--location-replay" or "--water-return";
             bool waterHit=args.Length==2&&args[1]=="--water-hit";
             bool snip=args.Length==2&&args[1]=="--snip";
             bool sensors=args.Length==2&&args[1]=="--sensors";

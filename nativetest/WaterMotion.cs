@@ -59,13 +59,14 @@ static partial class Integration
             await Motion(()=>State(true,false,locate:true),283,480);
             await Motion(()=>State(true,true,locate:true),283,895);
             await Motion(()=>Peek(true),385,725);
-            await Motion(()=>State(true,true),265,365);
-            await Motion(()=>State(true,true,locate:true),265,470);
-            await Motion(()=>State(false,false,blocked:true,locate:true),200,460);
-            await Motion(()=>State(false,false,locate:true),202,310);
-            await Motion(()=>Peek(false),340,510);
+            await Motion(()=>State(false,true),265,510);
+            await Motion(()=>Peek(false),344,780);
+            await Motion(()=>Peek(true),385,320);
+            await Motion(()=>State(false,true,locate:true),270,490);
+            await Motion(()=>Peek(false),344,710);
+            await Motion(()=>State(false,false,locate:true),290,440);
             await Motion(()=>State(false,false),300,350);
-            Yes(frames.Count>=86&&delays.Count(t=>t>=250)==11,"Complete water sequence "+frames.Count);
+            Yes(frames.Count>=110&&delays.Count(t=>t>=250)==12,"Complete water sequence "+frames.Count);
             for(int k=0;k<frames.Count;k++){
                 var encoder=new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(frames[k]));

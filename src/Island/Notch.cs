@@ -62,9 +62,9 @@ internal partial class Notch
         Title="灵动岛";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         // Symmetric transparent gutters leave the island on the monitor centerline.
         // The widest preview is 392 DIPs. Its right edge, the waterfall
-        // shoulder and the third (passive) drop need 196 + 4 + 136 DIPs,
+        // shoulder and the third (passive) drop need 196 + 4 + 144 DIPs,
         // plus room for the split spring and fractional DPI rounding.
-        Width=BodyLimit+2*112;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
+        Width=BodyLimit+2*124;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
         ShowInTaskbar=false;ShowActivated=false;AllowsTransparency=true;
         Background=Brushes.Transparent;Topmost=!test;FontFamily=uiFamily;FontSize=13;Foreground=White;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);

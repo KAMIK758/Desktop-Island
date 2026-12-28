@@ -58,7 +58,8 @@ static partial class Integration
                     location.SetValue(state,true);Call(main,"SetPrivacy",state,false);n.UpdateLayout();
                     await Task.Delay(95);
                     var c=Region(water,"Third");
-                    Yes(!c.IsEmpty&&Owns(Middle(c))&&Owns(Middle(c)+new Vector(13,0)),id+"visible location footprint");
+                    Yes(!c.IsEmpty&&c.Size==a.Size&&c.Size==b.Size&&Owns(Middle(c))&&Owns(Middle(c)+new Vector(17,0))&&
+                        Owns(Middle(c)+new Vector(0,17))&&Owns(Middle(c)-new Vector(0,17)),id+"equal location footprint including new margin");
                     Yes(Owns(new Point((b.Right+c.Left)*.5,Middle(c).Y)),id+"camera to location bridge");
                     Yes(!Owns(new Point(c.Right+3,Middle(c).Y))&&!Owns(new Point(c.Right-1,c.Top+1)),
                         id+"clear outside new droplet and its corners");

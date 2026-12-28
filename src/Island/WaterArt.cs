@@ -60,6 +60,37 @@ internal partial class Notch
             dc.Pop();
         }
 
+        // Group adjoining caps before laying down any glass or edge light.
+        // A receding camera and a shrinking microphone can share the same
+        // pixels, but an individual rim must never cross the other symbol.
+        void FinishDrops(DrawingContext dc,double front,double h1,double h2){
+            var skin=Near;
+            double light=front,hover=h1;
+            void AddCap(Rect cap,double tone){
+                if(cap.IsEmpty)return;
+                double gap=cap.Left-skin.Right;
+                if(gap>0){
+                    double free=Ease(gap/7);
+                    Disc(dc,skin,light*free,hover);
+                    skin=cap;light=front*free;hover=tone;
+                    return;
+                }
+                double extra=cap.Right-skin.Right;
+                if(extra<=0)return;
+                // The narrow bridge has become a single capsule by the
+                // time its highlight returns. Follow its outermost edge.
+                double radius=Math.Min(skin.Height,cap.Height)*.5;
+                double likeness=Ease(1-Math.Abs(skin.Height-cap.Height)*.125);
+                double distance=radius*Mix(.22,1,likeness);
+                light*=1-Ease(extra/distance);
+                // Follow the opacity of the emerging cap for the first
+                // subpixel, without moving a fully hidden rim.
+                skin.Width+=extra<1.5?extra*Ease(extra/1.5):extra;
+            }
+            AddCap(Far,h2);AddCap(Third,0);
+            Disc(dc,skin,light,hover);
+        }
+
         // Join with paired cubic curves, tangent to the moving rim. Their
         // narrow waist shrinks to zero before the two circular rims appear.
         static bool Neck(DrawingContext dc,double left,double right,double y,double r,double height,bool root){
@@ -70,6 +101,14 @@ internal partial class Notch
             double radius=Math.Min(r,height*.46);
             double bulge=radius*(.2+.64*Math.Sqrt(film));
             double narrow=bulge*(.07+.83*film);
+            if(!root&&gap<0){
+                // Flatten the waist continuously as the circles overlap.
+                // Leaving two intersecting circles here creates a sharp
+                // notch immediately before the final camera-only pose.
+                double fuse=Soften(-gap/radius);
+                bulge=Mix(bulge,radius,fuse);
+                narrow=Mix(narrow,radius,fuse);
+            }
             double inset=radius-Math.Sqrt(Math.Max(0,radius*radius-bulge*bulge));
             double a=left-(root?Math.Max(5,bulge*.65):inset),b=right+inset;
             if(b<=a+.03)return false;
@@ -170,19 +209,20 @@ internal partial class Notch
             double span=extra*pitch*(extra<.16?1-Math.Pow(1-extra/.16,2):1);
             double left=x+(span-pitch*count)*.5;
             double mx=Mix(left+a*pitch*.5,x,split);
-            double cx=Mix(left+(a+b*.5)*pitch,x+47,menu);
+            const double step=ButtonSize+7;
+            double cx=Mix(left+(a+b*.5)*pitch,x+step,menu);
             // The last droplet follows a little behind the first two. A new
             // location signal during preview emerges from the camera's rim.
             double follow=menu-.135*menu*(1-menu);
-            double lx=Mix(left+(a+b+c*.5)*pitch,x+63+27*c,follow);
+            double lx=Mix(left+(a+b+c*.5)*pitch,x+2*step-31*(1-c),follow);
             double body=span*(1-Ease(split*1.29));
             double size=17.5-2*Ease(count-1);
-            double m=a*Mix(size,20,split)*scale,k=b*Mix(size,20,split)*scale;
-            double l=c*Mix(size,18.5,split)*scale;
+            double glyph=Mix(size,ButtonSize*.5,split)*scale;
+            double m=a*glyph,k=b*glyph,l=c*glyph;
             // As the cap separates the two further discs already sit under
             // their glyphs. There is no frame where an icon floats in a gap.
-            double s=menu>.0001?Math.Min(r,16+4*split)*b:0;
-            double t=menu>.0001?Math.Min(r,16)*c:0;
+            double s=menu>.0001?r*Math.Min(1,b):0;
+            double t=menu>.0001?r*Math.Min(1,c):0;
             double y=Math.Max(1+Math.Max(r,Math.Max(s,t)),top+Math.Min(height*.5,21+3*split));
             Near=new Rect(x-r,y-r,2*r+body,2*r);
             Far=Box(cx,y,s*2);Third=Box(lx,y,t*2);
@@ -206,17 +246,11 @@ internal partial class Notch
             if(s>.3)HasNeck|=Neck(dc,join,farStart,y,Math.Min(r,s),height,false);
             if(t>.3)HasNeck|=Neck(dc,lastEdge,lx-t,y,Math.Min(t,lastEdge==join?r:s),height,false);
             double front=Ease((g+1)/9);
-            double mid=s<.3?1:Ease((farStart-join+1)/8);
-            double tip=t<.3?1:Ease((lx-t-lastEdge+1)/8);
             double h1=(double)GetValue(MicHover),h2=(double)GetValue(CamHover);
             Body(dc,Near,2);
             Body(dc,Far,Math.Max(cx+s-join,s-r));
             Body(dc,Third,Math.Max(lx+t-lastEdge,t-Math.Max(r,s)));
-            double reach=Math.Max(lastEdge,t>.3?lx+t:join)-join;
-            double contiguous=s>.3?mid:tip;
-            Disc(dc,Near,front*Math.Max(contiguous,1-Ease(reach/18)),h1);
-            Disc(dc,Far,front*mid*Math.Max(tip,1-Ease((lx+t-lastEdge)/15)),h2);
-            Disc(dc,Third,front*tip,0);
+            FinishDrops(dc,front,h1,h2);
             Icon(dc,MicIcon,Recorder,Flame,(double)GetValue(MicUse),(double)GetValue(MicBlock),status.Input,inputBusy,
                 Ease((mx-edge+1)/21)*Ease(m/13),h1);
             Icon(dc,CamIcon,Video,Jade,(double)GetValue(CamUse),(double)GetValue(CamBlock),status.Camera,cameraBusy,

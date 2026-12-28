@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.5.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.2) · 水滴合并更自然
+
+- 预览时放大定位图标，与麦克风、摄像头保持相同尺寸。
+- 调整合并阶段的外缘绘制和遮挡关系，减少收回过程中的重叠。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.5.2) · [与 v1.5.1 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.5.1...v1.5.2)
+
 ## [v1.5.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.1) · 增加定位使用提示
 
 - Windows 提示定位活动时显示导航箭头，支持麦克风、摄像头、定位三项并排。
