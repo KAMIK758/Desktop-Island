@@ -21,7 +21,7 @@ internal partial class Notch
         if(view is View.Location or View.Player or View.Messages or View.Wellness or View.History or View.QuietHours)
             header.Children.Add(Symbol("\uE72B","返回",()=>Go(view==View.Player?View.Tools:view==View.Wellness?wellnessBack:view==View.History?historyBack:View.Settings),Grey,14,null,26));
         else {
-            header.Children.Add(view==View.Home&&main==Mode.Codex ? ChatGptIcon() :
+            header.Children.Add(view==View.Home&&main==Mode.Codex ? SharedPart(Part.Badge,ChatGptIcon()) :
                 Icon(view switch {View.Settings=>"\uE713",View.Shelf=>"\uE8B7",View.Clipboard=>"\uE77F",View.Tools=>"\uE90F",_=>main==Mode.Weather?"\uE9CA":"\uEC4F"},16,accent));
             header.Children.Add(Space(8));
         }
@@ -37,13 +37,13 @@ internal partial class Notch
             View.History=>HistoryPage(),View.QuietHours=>QuietPage(),View.Shelf=>ShelfPage(),View.Clipboard=>ClipboardPage(),View.Tools=>ToolsPage(),View.Settings=>SettingsPage(),View.Location=>LocationPage(),View.Player=>Player(),View.Messages=>MessagesPage(),View.Wellness=>WellnessPage(),
             _=>main switch {Mode.Music=>Player(),Mode.Codex=>Tasks(),_=>WeatherPage()}
         };
-        PresentPanel(heading,body,selected);
         p.Children.Add(body);
         if(selected==View.Home){
             if(main!=Mode.Codex&&agent.Running){p.Children.Add(Divider());p.Children.Add(CodexSummary());}
             if(main!=Mode.Weather){p.Children.Add(Divider());p.Children.Add(WeatherSummary(true));}
         }
-        p.Children.Add(Divider());
+        PresentPanel(heading,p,selected);
+        p.Children.Add(Space(0,19)); // The line moves with the rail.
         var fill=accent==Mint?Selection:accent==Orange?B("#36241F"):B("#382D1A");
         var nav=navigationRail=new NavigationRail((int)selected,fill,markerSource,navigating||markerSource.HasValue);
         foreach(var (id,name) in new[]{(View.Home,label),(View.Shelf,"暂存"+(shelf.Files.Count>0?$" {shelf.Files.Count}":"")),(View.Clipboard,"剪贴板"),(View.Tools,"工具")}){
@@ -62,10 +62,10 @@ internal partial class Notch
         var list=Stack();
         string status=agent.Titles.Length==0?TaskLabel:$"{agent.Titles.Length} 项任务  ·  {agent.Status}";
         if(agent.Activities.Length>1)status=$"{agent.Titles.Length} 项任务";
-        FrameworkElement statusLine=RefreshInk(Text(status,15,White,true,192),"status");
+        FrameworkElement statusLine=SharedPart(Part.Headline,RefreshInk(Text(status,15,White,true,192),"status"));
         if(agent.Working)statusLine=Row(TaskProgress(),Space(10),statusLine);
         statusLine.HorizontalAlignment=HorizontalAlignment.Left;
-        list.Children.Add(Split(statusLine,Number(QuotaText(),"quota")));
+        list.Children.Add(Split(statusLine,SharedPart(Part.Allowance,Number(QuotaText(),"quota"))));
         if(agent.Titles.Length>0){
             if(agent.Activities.Length>1&&ActivityCounts() is {Length:>0} counts)
                 list.Children.Add(MarginOf(Text(counts,12,Grey),0,4));
@@ -89,14 +89,15 @@ internal partial class Notch
     }
     FrameworkElement Player()
     {
-        if(media==null)return Stack(Text("未连接音乐播放器",16,White,true),MarginOf(Text("在 QQ 音乐播放歌曲，并开启系统媒体控制。",13,Grey),0,8,0,12));
+        if(media==null)return Stack(PreviewHeading(Text("未连接音乐播放器",16,White,true)),MarginOf(Text("在 QQ 音乐播放歌曲，并开启系统媒体控制。",13,Grey),0,8,0,12));
         var m=media;
-        var p=Stack(Split(Row(SongPart(Part.Cover,Cover(media,53)),Space(13),Stack(SongPart(Part.Title,Text(m.Title,18,White,true,235)),Space(0,4),
-            ArtistSlot(m.Artist.Length==0?(m.Playing?"正在播放":"已暂停"):m.Artist,13,235))),SongPart(Part.Wave,Wave(m.Playing))));
+        var heading=PreviewCaption(Stack(SongPart(Part.Title,Text(m.Title,18,White,true,235)),Space(0,4),
+            ArtistSlot(m.Artist.Length==0?(m.Playing?"正在播放":"已暂停"):m.Artist,13,235)));
+        var p=Stack(Split(Row(Cover(media,53),Space(13),heading),SongPart(Part.Wave,Wave(m.Playing))));
         if(m.Duration.TotalSeconds>0){
             p.Children.Add(MarginOf(TimelineBar(m,false),0,8,0,1));
             positionText=Text("",11,Grey);
-            p.Children.Add(Split(positionText,durationText=Text(Format(m.Duration),11,Grey)));UpdateProgress();
+            p.Children.Add(PreviewHeading(Split(positionText,durationText=Text(Format(m.Duration),11,Grey))));UpdateProgress();
         }else p.Children.Add(Space(0,14));
         p.Children.Add(Center(TransportControls(m)));
         return p;
@@ -209,6 +210,14 @@ internal partial class Notch
             if(dialog.ShowDialog(this)==true)AddFavorites(dialog.FileNames);
         }finally{modal=false;}
     }
+    static readonly string BuildLabel=typeof(Notch).Assembly.GetName().Version!.ToString(3);
+    TextBlock? displayNote;
+    void UpdateDisplayNote(){
+        if(displayNote==null||!opened||view!=View.Settings)return;
+        double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
+        string label=$"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 {BuildLabel}";
+        if(displayNote.Text!=label)displayNote.Text=label;
+    }
     FrameworkElement SettingsPage()
     {
         Grid Option(string label,string value,Action click,bool active=false){
@@ -238,8 +247,9 @@ internal partial class Notch
             Option("勿扰快捷键",!leader.hotOk&&prefs.Hotkey!=3&&!test?"冲突 · 点击更换":Keys[prefs.Hotkey],()=>{prefs.Hotkey=(prefs.Hotkey+1)%4;ConfigureHotkey();Save();Draw();}),
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
-        double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.5.2",12,Grey),0,8,0,5));
+        displayNote=Text("",12,Grey);
+        UpdateDisplayNote();
+        p.Children.Add(MarginOf(displayNote,0,8,0,5));
         return p;
     }
 }

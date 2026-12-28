@@ -224,20 +224,36 @@ static partial class Integration
                 var leave=(Border)Get(n,"outgoing");var enter=(FrameworkElement)Get(n,"page");
                 foreach(bool hover in new[]{true,false}){
                     double lowest=1,overlap=0;TimeSpan? firstMixed=null;
-                    bool observed=false;
+                    bool observed=false,paired=false;
+                    int simultaneous=0;
+                    var links=(IList)Get(n,"songLinks");
                     void Inspect(object? source,EventArgs args){
                         if(args is not RenderingEventArgs e||leave.Child==null||leave.Visibility!=Visibility.Visible)return;
                         observed=true;
                         lowest=Math.Min(lowest,leave.Opacity+enter.Opacity);
-                        if(Math.Min(leave.Opacity,enter.Opacity)<.18)return;
+                        // A shared icon and allowance travel on the same
+                        // baseline. Measure the two *different* labels after
+                        // their independent opacity, not the common layers.
+                        double alpha=leave.Opacity,beta=enter.Opacity;
+                        foreach(var link in links){
+                            object Field(string key)=>link.GetType().GetProperty(key,Access)!.GetValue(link)!;
+                            if(Field("Kind").ToString()!="Headline")continue;
+                            if(!(bool)Field("Exchange"))throw new Exception("Expected an exchange of the greeting and idle headline");
+                            paired=true;
+                            alpha*=((Border)Field("Before")).Opacity;
+                            beta*=((Border)Field("After")).Opacity;
+                            if(Math.Min(alpha,beta)>.015)simultaneous++;
+                            break;
+                        }
+                        if(Math.Min(alpha,beta)<.18)return;
                         firstMixed??=e.RenderingTime;
                         overlap=Math.Max(overlap,(e.RenderingTime-firstMixed.Value).TotalMilliseconds);
                     }
                     CompositionTarget.Rendering+=Inspect;
                     try{Peek(hover,true);await Task.Delay(420);}
                     finally{CompositionTarget.Rendering-=Inspect;}
-                    Log($"INK {tag} open={hover} overlapMs={overlap:F1} floor={lowest:F3}");
-                    Yes(observed&&lowest>.60&&overlap<29&&leave.Child==null&&enter.Opacity>.999,
+                    Log($"INK {tag} open={hover} overlapMs={overlap:F1} floor={lowest:F3} linked={paired} collision={simultaneous}");
+                    Yes(observed&&paired&&simultaneous==0&&lowest>.60&&overlap<29&&leave.Child==null&&enter.Opacity>.999,
                         tag+" compact/preview preserves contrast without trailing labels "+hover);
                 }
                 Send(0,false);

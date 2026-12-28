@@ -15,10 +15,13 @@ internal partial class Notch
     TextBlock? seekLabel;
     ScaleTransform? railScale;
     ScaleTransform? elapsedScale;
-    double runningDuration;
+    double runningDuration,runningFrom,runningRate,blendingFor;
+    long runningAt;
+    int playbackGeneration;
     double scrubFraction;
     void ReleaseSeek(){
         var active=seekSurface;
+        seekGuide?.FocusAtRail(false,true);seekGuide=null;
         StopPlaybackClock();
         elapsedScale=null;
         seekSurface=seekDot=seekHint=seekMount=null;
@@ -33,28 +36,62 @@ internal partial class Notch
         }
         runningDuration=0;
     }
-    void PositionRail(double seconds,double total,bool playing){
-        if(elapsedScale is not {} scale||progressFill is not {} bar)return;
+    void PositionRail(double seconds,double total,bool playing,double rate){
+        if(elapsedScale is not {} scale||progressFill==null)return;
         double fraction=Math.Clamp(seconds/total,0,1);
         if(!playing||!Animate||scrubbing||fraction>=1){
             StopPlaybackClock();
-            scale.ScaleX=1;
-            bar.Width=FullWidth*fraction;
+            scale.ScaleX=fraction;
             return;
         }
-        // The 400 ms maintenance tick is for time labels and reconciliation.
-        // A single compositor clock advances the bar between player updates.
+        // The maintenance tick reconciles with the player. A single WPF
+        // timeline advances at the source rate between two reports.
         bool continuing=scale.HasAnimatedProperties&&runningDuration==total;
-        double error=Math.Abs(scale.ScaleX-fraction)*FullWidth;
-        if(continuing&&error<.62)return;
-        double start=continuing&&error<2.7?scale.ScaleX:fraction;
-        runningDuration=total;
-        bar.Width=FullWidth;
-        double horizon=Math.Min(3600,total-seconds);
-        double end=Math.Min(1,fraction+horizon/total);
-        scale.ScaleX=end;
-        var clock=new DoubleAnimation(start,end,TimeSpan.FromSeconds(horizon)){FillBehavior=FillBehavior.Stop};
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty,clock,HandoffBehavior.SnapshotAndReplace);
+        double visible=scale.ScaleX;
+        double drift=(visible-fraction)*total;
+        double error=Math.Abs(drift)*FullWidth/total;
+        long stamp=Now;
+        if(continuing&&runningRate==rate){
+            double elapsed=Math.Max(0,stamp-runningAt)*.001;
+            double expected=runningFrom+elapsed*rate;
+            double slip=Math.Abs(expected-seconds)*FullWidth/total;
+            // A regular time-label refresh must not restart a correction.
+            if(slip<.39&&(elapsed<blendingFor+.095||error<.83+rate*FullWidth*.036/total))return;
+        }
+        double horizon=Math.Min(3600,(total-seconds)/rate);
+        if(horizon<.001){StopPlaybackClock();scale.ScaleX=fraction;return;}
+        double end=Math.Min(1,fraction+horizon*rate/total);
+        double blend=0;
+        if(continuing&&error<=3.6&&Math.Abs(drift)<1.65){
+            // Correct small timing discrepancies without running backwards.
+            // When the rail is ahead, give the source time to catch up.
+            blend=drift>0?Math.Max(.31,2.08*drift/rate):.36;
+            if(blend+.015>=horizon||fraction+blend*rate/total-visible<1e-10)blend=0;
+        }
+        double start=blend>0?visible:fraction;
+        var path=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.HoldEnd};
+        path.KeyFrames.Add(new DiscreteDoubleKeyFrame(start,TimeSpan.Zero));
+        if(blend>0){
+            double target=fraction+blend*rate/total;
+            // Match the nominal speed at both ends of the cubic, so the
+            // following linear clock joins without a second speed change.
+            double tangent=Math.Clamp(blend*rate/total/(3*(target-start)),0,1);
+            path.KeyFrames.Add(new SplineDoubleKeyFrame(target,AtMs(blend*1000),
+                Curve(1d/3,tangent,2d/3,1-tangent)));
+        }
+        path.KeyFrames.Add(new LinearDoubleKeyFrame(end,TimeSpan.FromSeconds(horizon)));
+        int generation=++playbackGeneration;
+        runningDuration=total;runningRate=rate;runningFrom=seconds;runningAt=stamp;blendingFor=blend;
+        // Starting with the real fraction prevents a full bar flashing in
+        // the brief gap before the composition clock is bound.
+        scale.ScaleX=start;
+        path.Completed+=(_,_)=>{
+            if(elapsedScale!=scale||playbackGeneration!=generation||runningDuration==0)return;
+            scale.ScaleX=end;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,null);
+            runningDuration=0;
+        };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty,path,HandoffBehavior.SnapshotAndReplace);
     }
     static bool SameTrack(MediaInfo? current,MediaInfo captured)=>current is {CanSeek:true}&&captured.CanSeek&&
         current.Title==captured.Title&&current.Artist==captured.Artist&&current.SourceAppId==captured.SourceAppId&&
@@ -75,24 +112,7 @@ internal partial class Notch
         }
     }
     // Only the rail gets thicker. The hit area, times and controls never reflow.
-    void SetSeekFocus(bool on){
-        if(seekHint==null||seekDot==null||railScale==null)return;
-        var visibility=on?Visibility.Visible:Visibility.Collapsed;
-        if(visibility==seekHint.Visibility)return;
-        seekHint.Visibility=seekDot.Visibility=visibility;
-        double from=railScale.ScaleY;
-        railScale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
-        railScale.ScaleY=on?1.72:1;
-        if(!Animate)return;
-        railScale.BeginAnimation(ScaleTransform.ScaleYProperty,Travel(from,railScale.ScaleY,on?154:151,Float,on?.035:0));
-        if(on){
-            Arrival(seekHint,4,168,.33);
-            seekDot.RenderTransformOrigin=new Point(.5,.5);
-            var dot=new ScaleTransform();
-            seekDot.RenderTransform=dot;
-            ScaleCue(dot,.52,1,.062,166);
-        }
-    }
+    void SetSeekFocus(bool on)=>seekGuide?.FocusAtRail(on);
     void TrackPointer(MediaInfo track,Point point){
         if(seekSurface is not {} area||seekLabel==null||seekHint==null||seekDot==null||!SameTrack(media,track))return;
         SetSeekFocus(true);
@@ -101,16 +121,12 @@ internal partial class Notch
         seekAway=scrubbing&&Math.Abs(point.Y-area.Height*.5)>33;
         double fraction=x/width;
         if(scrubbing){scrubFraction=fraction;UpdateProgress();}
-        seekLabel.Text=seekAway?"松开取消":Format(TimeSpan.FromTicks((long)(track.Duration.Ticks*fraction)));
-        seekLabel.Foreground=seekAway?Coral:White;
-        Canvas.SetLeft(seekHint,Math.Clamp(x-seekHint.Width*.5,0,Math.Max(0,width-seekHint.Width)));
-        Canvas.SetLeft(seekDot,Math.Clamp(x-seekDot.Width*.5,0,Math.Max(0,width-seekDot.Width)));
-        seekDot.Opacity=seekAway?.35:1;
+        seekGuide?.PointAt(x,width,TimeSpan.FromTicks((long)(track.Duration.Ticks*fraction)),scrubbing,seekAway);
     }
     void CancelScrub(){
         scrubbing=seekAway=false;
         if(seekSurface?.IsMouseCaptured==true)seekSurface.ReleaseMouseCapture();
-        SetSeekFocus(false);
+        seekGuide?.FocusAtRail(false,true);
         UpdateProgress();
         if(!test&&!opened&&!Hovering())ChangeHover(false);
     }
@@ -122,28 +138,25 @@ internal partial class Notch
         var target=scrubFraction;
         scrubbing=false;
         if(seekSurface?.IsMouseCaptured==true)seekSurface.ReleaseMouseCapture();
-        if(seekSurface?.IsMouseOver!=true)SetSeekFocus(false);
+        if(seekSurface?.IsMouseOver==true)TrackPointer(track,point);
+        else SetSeekFocus(false);
         if(!test&&!opened&&!Hovering())ChangeHover(false);
         await SeekTrack(track,target);
     }
     Border TimelineBar(MediaInfo track,bool slim,Border? container=null){
         double height=slim?2.5:3.5;
         elapsedScale=new ScaleTransform();
-        progressFill=new Border{Height=height,CornerRadius=new(3),HorizontalAlignment=HorizontalAlignment.Left,RenderTransform=elapsedScale,
+        progressFill=new Border{Height=height,Width=FullWidth,CornerRadius=new(3),HorizontalAlignment=HorizontalAlignment.Left,RenderTransform=elapsedScale,
             Background=new LinearGradientBrush(Color.FromRgb(249,143,126),Color.FromRgb(255,200,145),0)};
         railScale=new ScaleTransform();
         var rail=new Border{Height=height,Background=Line,CornerRadius=new(3),Child=progressFill,
             RenderTransformOrigin=new(.5,.5),RenderTransform=railScale};
-        var overlay=new Canvas{IsHitTestVisible=false};
-        seekLabel=Center(Text("0:00",11.5,White,true));
-        seekHint=new Border{Background=B("#29292F"),BorderBrush=B("#434249"),BorderThickness=new(.7),
-            CornerRadius=new(7),Width=65,Height=22,Child=seekLabel,Visibility=Visibility.Collapsed};
-        seekDot=new Border{Background=White,CornerRadius=new(6),Width=10,Height=10,Visibility=Visibility.Collapsed};
-        overlay.Children.Add(seekHint);overlay.Children.Add(seekDot);
-        var area=seekSurface=new Border{Height=slim?14:17,Width=FullWidth,
+        double hit=slim?14:17;
+        var overlay=seekGuide=new SeekOverlay(railScale,hit);
+        seekLabel=overlay.Label;seekHint=overlay.Hint;seekDot=overlay.Dot;
+        var area=seekSurface=new Border{Height=hit,Width=FullWidth,
             Child=new Grid{Children={rail,overlay}},Background=Brushes.Transparent,
             Tag="MusicTimeline",IsHitTestVisible=track.CanSeek,Cursor=track.CanSeek?Cursors.Hand:Cursors.Arrow};
-        Canvas.SetTop(seekHint,area.Height*.5-31);Canvas.SetTop(seekDot,area.Height*.5-5);
         AutomationProperties.SetName(area,track.CanSeek?"拖动调整播放进度":"播放进度");
         area.MouseEnter+=(_,e)=>{if(area==seekSurface)TrackPointer(track,e.GetPosition(area));};
         area.MouseLeave+=(_,_)=>{if(area==seekSurface&&!scrubbing)SetSeekFocus(false);};

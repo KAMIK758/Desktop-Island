@@ -13,7 +13,7 @@ internal partial class Notch
     internal Func<bool>? snipOverlayTest=null;
 
     FrameworkElement PreviewTemperature(Reading reading,double size)=>
-        Row(Temperature(reading,size),Space(8),SnipButton());
+        Row(SharedPart(Part.Degrees,Temperature(reading,size)),Space(8),SnipButton());
 
     static readonly Geometry snipMark=MakeSnipMark();
     static Geometry MakeSnipMark(){
@@ -61,13 +61,16 @@ internal partial class Notch
             host.selection=null;
             host.snipping=false;
             if(!host.closing){
+                // Screens may have been unplugged while the Windows overlay
+                // hid us. Reconcile while the old HWNDs are still invisible.
+                if(!test||host.screenCheck)host.SyncDisplays(true);
                 foreach(var n in windows){
                     if(n.closing)continue;
                     if(!n.test)n.desktop=n.InspectDesktop(out n.maxOwner);
                     n.Draw(false);
-                    n.Show();n.AlignWindow();
+                    n.AlignWindow();
+                    n.Show();
                 }
-                if(!test)host.SyncDisplays(false);
                 host.UpdateEdgeWatch();
                 host.SyncMessagePause();
                 if(failed)host.Notify("无法打开 Windows 截图工具，请检查是否已安装","",1);

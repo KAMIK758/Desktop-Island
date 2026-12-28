@@ -53,6 +53,17 @@ static partial class Integration
         bool HasLogo(Window n)=>Page(n).OfType<System.Windows.Controls.Image>().Any(i=>AutomationProperties.GetName(i)=="ChatGPT");
         ScaleTransform Bar(Window n)=>Page(n).OfType<Border>().Where(b=>b.Width<4&&b.RenderTransform is ScaleTransform).Select(b=>(ScaleTransform)b.RenderTransform).First();
         void Preview(Window n){Put(n,"peek",true);Call(n,"Draw",true,false);}
+        void OverviewSample(Window n,Grid frame,string label){
+            // A guide crop of the island body ends at its transparent shoulder.
+            // The neighbouring privacy button can extend 1 px into that strip.
+            // Only exclude the sibling while rendering this isolated crop.
+            var droplets=(UIElement)Get(n,"water");
+            var before=droplets.Visibility;
+            try{
+                droplets.Visibility=Visibility.Hidden;
+                Image(n,frame,label,false);
+            }finally{droplets.Visibility=before;}
+        }
         void Draw(Window n){Call(n,"Draw",false,false);n.UpdateLayout();}
         void CheckFit(Window n,string label){
             n.UpdateLayout();
@@ -60,10 +71,16 @@ static partial class Integration
             var bounds=text.TransformToAncestor(n).TransformBounds(new Rect(text.RenderSize));
             var shell=(Grid)Get(n,"shell");
             var copy=new TextBlock{Text=label,FontFamily=text.FontFamily,FontWeight=text.FontWeight,FontSize=text.FontSize};
-            TextOptions.SetTextFormattingMode(copy,TextFormattingMode.Display);
+            // Use the live font's digit alignment, kerning and DPI. Display
+            // advances rounded per glyph can differ from Ideal by >2 DIP.
+            TextOptions.SetTextFormattingMode(copy,TextOptions.GetTextFormattingMode(text));
+            System.Windows.Documents.Typography.SetKerning(copy,System.Windows.Documents.Typography.GetKerning(text));
+            System.Windows.Documents.Typography.SetNumeralAlignment(copy,System.Windows.Documents.Typography.GetNumeralAlignment(text));
+            copy.UseLayoutRounding=text.UseLayoutRounding;
             VisualTreeHelper.SetRootDpi(copy,VisualTreeHelper.GetDpi(n));
             copy.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-            Yes(bounds.Left>=0&&bounds.Right<=n.ActualWidth&&text.ActualWidth>=copy.DesiredSize.Width-2&&
+            Log(FormattableString.Invariant($"FIT dpi={VisualTreeHelper.GetDpi(n).PixelsPerInchX} box={bounds.Left:F2}..{bounds.Right:F2} actual={text.ActualWidth:F2} natural={copy.DesiredSize.Width:F2} ink={text.FontSize:F2} mode={TextOptions.GetTextFormattingMode(text)} shell={shell.ActualWidth:F2}x{shell.ActualHeight:F2} window={n.ActualWidth:F2}x{n.ActualHeight:F2}"));
+            Yes(bounds.Left>=0&&bounds.Right<=n.ActualWidth&&text.ActualWidth>=copy.DesiredSize.Width-.5&&
                 shell.ActualWidth<=n.ActualWidth+1&&shell.ActualHeight+10<n.ActualHeight,"Quota fits "+label);
         }
         var city=((Array)assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null)!).GetValue(0)!;
@@ -86,7 +103,7 @@ static partial class Integration
                     CheckFit(n,quota);
                     Yes(Page(n).OfType<Button>().Count(b=>Equals(b.Tag,"AppShortcut"))==2,"Separate media and ChatGPT shortcuts");
                     await Task.Delay(290);
-                    Image(n,shell,"duet-"+id,false);
+                    OverviewSample(n,shell,"duet-"+id);
                     var bar=Bar(n);
                     Call(n,"Agent",Work("5 小时剩余 0%"));n.UpdateLayout();
                     Yes(Has(n,"5 小时剩余 0%")&&ReferenceEquals(bar,Bar(n)),"Live 0 percent without restarting wave");
@@ -103,7 +120,7 @@ static partial class Integration
                     Preview(n);await Task.Delay(425);
                     Yes(Has(n,quota)&&Has(n,week)&&Has(n,song)&&Has(n,"18°C"),"Hover displays both periods, music and weather");
                     CheckFit(n,quota);CheckFit(n,week);
-                    Image(n,shell,"duet-hover-"+id,false);
+                    OverviewSample(n,shell,"duet-hover-"+id);
                     Yes((bool)Call(n,"SwitchHoverView",-120,new Point(235,28))!&&Get(n,"hoverView").ToString()=="Player","Wheel down to player");
                     await Task.Delay(245);
                     Yes((bool)Call(n,"SwitchHoverView",120,new Point(235,28))!&&Get(n,"hoverView").ToString()=="Apps","Wheel up to favorites");

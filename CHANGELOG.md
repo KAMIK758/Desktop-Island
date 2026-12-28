@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.6.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.0) · 接上另一块屏幕，继续工作
+
+- 针对热插拔、主副屏切换、负坐标和不同缩放重排窗口。空间不足时优先让面板内部滚动。
+- 保留输入和阅读位置，改进轮廓反向、媒体切换、列表反馈与水滴合并。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.0) · [与 v1.5.2 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.5.2...v1.6.0)
+
 ## [v1.5.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.2) · 水滴合并更自然
 
 - 预览时放大定位图标，与麦克风、摄像头保持相同尺寸。

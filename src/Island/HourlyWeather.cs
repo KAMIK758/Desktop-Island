@@ -60,6 +60,7 @@ internal partial class Notch
     // forecast across a panel dismissal, page switch or media transition.
     bool CanRevealForecast=>opened&&shape==Shape.Panel&&view is View.Home or View.Player;
     void ResetHourlyView(){
+        ResetForecast();
         hourlyDelay?.Stop();
         hourlyUntil=null;
         hourlyHost=null;
@@ -68,29 +69,8 @@ internal partial class Notch
         hourlyShape=shape;hourlyView=view;hourlyMode=mode;
     }
 
-    void FitHourlyView(bool alerts){
-        if(!hourlyOpen||hourlyHost==null)return;
-        // Leave room for the four-hour strip and for a notification scroller.
-        // Keep the row's vertical shift smaller than the newly added strip.
-        if(taskRows!=null)taskRows.MaxHeight=Math.Min(taskRows.MaxHeight,alerts?66:110);
-    }
-
     void TickHourlyView(){
         if(hourlyUntil is {} deadline&&DateTimeOffset.UtcNow>=deadline)Draw();
-    }
-
-    void SetHourlyHover(bool value){
-        if(closing||hourlyHost==null||hourlyOpen==value||!CanRevealForecast)return;
-        hourlyOpen=value;
-        Draw();
-        if(!value||!Animate||hourlyHost?.Children.Count!=2)return;
-        // Let the forecast follow the moving bottom edge. Keep the summary
-        // and its pointer target stationary throughout this reveal.
-        if(hourlyHost.Children[1] is not FrameworkElement detail)return;
-        Arrival(detail,-5,192,.34);
-        if(detail is Border{Child:StackPanel body}&&body.Children.OfType<Grid>().LastOrDefault() is {} strip)
-            foreach(var item in strip.Children.OfType<StackPanel>())
-                Arrival(item,4.3,182,.47,12+15*Grid.GetColumn(item));
     }
 
     FrameworkElement ForecastOnHover(FrameworkElement summary,Reading weatherNow){
@@ -99,7 +79,7 @@ internal partial class Notch
         var area=hourlyHost=Stack(summary);
         area.Background=Brushes.Transparent;
         if(!CanRevealForecast)return area;
-        if(hourlyOpen)area.Children.Add(ForecastStrip(weatherNow));
+        if(hourlyOpen)area.Children.Add(forecast=new ForecastSlot(ForecastStrip(weatherNow)));
         if(!HoverEnabled)return area;
         void CheckHover(object sender,RoutedEventArgs e){
             if(hourlyHost!=area||closing)return;
@@ -138,7 +118,8 @@ internal partial class Notch
             string probability=h.Probability is int value?value+"%":"—";
             var column=Stack(Center(Text(label,11.5,Grey)),Space(0,3),
                 Center(Row(WeatherArt(future,18),Space(4),Text(future.Name,12,White,true))),Space(0,3),
-                Center(Row(Text(h.Degrees+"°",13,Gold,true),Space(7),Text(probability,12,Blue,true))));
+                Center(Row(Text(h.Degrees+"°",13,Gold,true),Space(7),Text(probability,12,Blue,true))),
+                Space(0,5),new RainMeter(h.Probability));
             columns.ColumnDefinitions.Add(new ColumnDefinition());
             Grid.SetColumn(column,i);
             columns.Children.Add(column);

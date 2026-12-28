@@ -89,11 +89,12 @@ internal partial class Notch
             icon.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){
                 RoutedEvent=Mouse.PreviewMouseDownEvent,Source=icon});
             await Task.Delay(94);
-            Expect(!Animate||icon.RenderTransform.Value.M11<.96&&icon.RenderTransform.Value.OffsetY>.7,"Icon press moves down without layout change");
+            var glyphs=icon.Template.FindName("glyphs",icon) as ContentPresenter;
+            Expect(icon.RenderTransform.Value.IsIdentity&&(!Animate||glyphs?.RenderTransform.Value.M11<.96&&glyphs.RenderTransform.Value.OffsetY>.7),"Icon press moves down without layout or target change");
             icon.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){
                 RoutedEvent=Mouse.PreviewMouseUpEvent,Source=icon});
             await Task.Delay(260);
-            Expect(icon.RenderTransform.Value.OffsetY==0,"Icon releases cleanly");
+            Expect(icon.RenderTransform.Value.IsIdentity&&glyphs?.RenderTransform.Value.IsIdentity==true,"Icon releases cleanly");
             n.Agent(active with{Quota="5 小时剩余 86%"});n.UpdateLayout();await Task.Delay(37);
             Expect(!Animate||n.musicQuotaText?.Clip!=null,"Only changed quota digits roll in the steady summary");
             await Task.Delay(49);Shot("rolling");
@@ -109,7 +110,7 @@ internal partial class Notch
             n.Collapse();Redraw();n.peek=true;Redraw();
             Expect(Wheel(-120)&&n.previewPlayer,"Wheel down reaches player");
             await Task.Delay(27);
-            Expect(!Animate||n.previewBody!.RenderTransform.Value.OffsetY>6,"Player slides up into view from below");
+            Expect(!Animate||n.previewBody!.RenderTransform.Value.IsIdentity&&n.previewLead?.RenderTransform.Value.OffsetY>6,"Player slides up from below with stationary controls");
             await Task.Delay(310);
             var seek=n.seekSurface!;
             seek.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseEnterEvent,Source=seek});
@@ -127,10 +128,10 @@ internal partial class Notch
                 "Chat arrives below the original player controls");
             var commands=new List<TimeSpan>();n.testSeek=commands.Add;
             n.TrackPointer(music,new(176,8));
-            Expect(n.seekLabel?.Text=="1:54"&&n.railScale?.ScaleY>1.6&&n.progressFill?.Width==176,"Hover magnifies the rail and shows exact time");
+            Expect(n.seekLabel?.Text=="1:54"&&n.railScale?.ScaleY>1.6&&n.progressFill?.Width*n.elapsedScale?.ScaleX==176,"Hover magnifies the rail and shows exact time");
             await Task.Delay(360);Shot("player-notice");
             n.TrackPointer(music,new(350,-34));Shot("cancel-seek");
-            Expect(n.seekAway&&n.seekLabel?.Text=="松开取消"&&Canvas.GetLeft(n.seekHint!)+n.seekHint!.Width<=seek.ActualWidth+.01,
+            Expect(n.seekAway&&n.seekLabel?.Text=="松开取消"&&n.seekHint!.TranslatePoint(default,seek).X+n.seekHint!.ActualWidth<=seek.ActualWidth+.01,
                 "Drag-away label stays inside the island");
             await n.FinishScrub(music,new(350,-34));
             Expect(commands.Count==0&&!n.scrubbing&&n.seekHint!.Visibility==Visibility.Collapsed,"Vertical release cancels without seeking");
@@ -164,7 +165,7 @@ internal partial class Notch
             await Task.Delay(216);
             Expect(Wheel(120)&&n.previewApps,"Wheel up reaches apps");
             await Task.Delay(24);
-            Expect(!Animate||n.previewBody!.RenderTransform.Value.OffsetY< -6,"Apps slide down from above");
+            Expect(!Animate||n.previewBody!.RenderTransform.Value.IsIdentity&&n.previewLead?.RenderTransform.Value.OffsetY< -6,"Apps slide down from above with stationary controls");
             Expect(Wheel(-5)&&n.previewApps,"An inertial tail cannot bounce back into the player");
             if(!n.previewApps)Wheel(120);
             var appButton=ButtonNamed("添加常用应用")!;

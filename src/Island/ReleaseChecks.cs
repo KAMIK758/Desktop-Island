@@ -133,6 +133,20 @@ internal partial class Notch
     // A click-through, fully transparent top-level window exercises the real Win32
     // monitor enumeration path without moving or maximizing a user's applications.
     async Task CheckCover(Action<string> log){
+        async Task Settled(Notch n,string step){
+            // A reveal is longer than the former fixed 235 ms wait. Observe
+            // the actual endpoint and allow a few compositor turns, bounded
+            // by an explicit timeout even if the animation never finishes.
+            var sw=System.Diagnostics.Stopwatch.StartNew();
+            double duration=n.motionMs;
+            do{
+                await Task.Delay(10);
+            }while((n.currentOutline!=n.end||n.sampledPhase!=1||
+                n.shape==Shape.Hidden&&n.frame.Visibility!=Visibility.Collapsed)&&
+                sw.Elapsed.TotalMilliseconds<duration+120);
+            log($"COVER {step} planned={duration:F0} elapsed={sw.Elapsed.TotalMilliseconds:F1} phase={n.sampledPhase:F3} matched={n.currentOutline==n.end}");
+            if(n.currentOutline!=n.end||n.sampledPhase!=1)throw new Exception("Fullscreen outline failed to finish "+step);
+        }
         await Task.Delay(800);
         foreach(var n in members.ToArray()){
             var bounds=n.display!.Bounds;
@@ -153,7 +167,9 @@ internal partial class Notch
                 var actual=n.Detect();
                 log($"{n.display.DeviceName} original={baseline} positioned={rect.Left},{rect.Top},{rect.Right},{rect.Bottom} visible={IsWindowVisible(testHandle)} detected={actual}");
                 if(actual!=Desktop.Full||GetForegroundWindow()==testHandle)throw new Exception("Fullscreen detector or focus");
-                n.PollDesktop();await Task.Delay(190);
+                n.PollDesktop();
+                if(n.shape!=Shape.Hidden||n.frame.IsHitTestVisible)throw new Exception("Fullscreen must release hit testing immediately");
+                await Settled(n,"hide");
                 if(n.shape!=Shape.Hidden||n.frame.IsHitTestVisible||n.frame.Visibility!=Visibility.Collapsed)throw new Exception("Hidden island still hit-testable");
                 log("OK cover hides matching display and releases input");
                 Notify("微信 · 示例","测试提醒",0);n.Draw(false);n.UpdateLayout();
@@ -161,7 +177,7 @@ internal partial class Notch
                 logic.Clear();Each(o=>o.Draw(false));
                 log("OK temporary fullscreen toast and restore");
             }finally{box.Close();}
-            await Task.Delay(120);n.PollDesktop();await Task.Delay(235);
+            await Task.Delay(120);n.PollDesktop();await Settled(n,"show");
             log($"after={n.desktop} shape={n.shape} noActivation={GetForegroundWindow()==previous}");
             if(n.desktop!=n.Detect()||n.currentOutline!=n.end)throw new Exception("Did not settle after fullscreen");
         }

@@ -213,10 +213,11 @@ internal partial class Notch
         var iconClock=TestTree(page).OfType<Button>().First(b=>Equals(b.Tag,"AppShortcut"));
         iconClock.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseEnterEvent,Source=iconClock});
         await Task.Delay(225);
-        Expect(!Animate||iconClock.RenderTransform.Value.M11>1.06,"Icon actual hover increases scale");
+        var paint=iconClock.Template.FindName("glyphs",iconClock) as ContentPresenter;
+        Expect(iconClock.RenderTransform.Value.IsIdentity&&(!Animate||paint?.RenderTransform.Value.M11>1.06),"Icon hover increases scale inside its stable hit target");
         var press=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Mouse.PreviewMouseDownEvent,Source=iconClock};
         iconClock.RaiseEvent(press);await Task.Delay(130);
-        Expect(!Animate||iconClock.RenderTransform.Value.M11<.97&&iconClock.RenderTransform.Value.OffsetY>1,"Real press visibly compresses icon");
+        Expect(iconClock.RenderTransform.Value.IsIdentity&&(!Animate||paint?.RenderTransform.Value.M11<.97&&paint.RenderTransform.Value.OffsetY>1),"Real press compresses artwork inside its stationary hit target");
         var track=music with{SourceAppId="Test.Player",CanSeek=true};
         Each(n=>n.Music(track));hoverView=HoverView.Player;Redraw();
         Expect(seekSurface is {IsHitTestVisible:true}&&progressFill?.Width>0,"Supported player exposes seek bar on hover");
@@ -296,7 +297,17 @@ internal partial class Notch
         prefs.Floating=false;Redraw();
         ApplyCodex(sample);Redraw();
         var shortcut=TestTree(page).OfType<Button>().First(b=>Equals(b.Tag,"AppShortcut"));
-        Expect(shortcut.RenderTransform is TransformGroup&&((Image)shortcut.Content).RenderTransform.Value.IsIdentity,"Icon responds independently of breathing");
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Loaded);
+        var carrier=shortcut.Template?.FindName("glyphs",shortcut) as ContentPresenter;
+        var mark=(Image)shortcut.Content;
+        var pulse=mark.RenderTransform.Value;
+        bool pulseOnly=Animate&&mark==breathingLogo?
+            mark.RenderTransform is ScaleTransform{HasAnimatedProperties:true}&&
+            pulse.M11 is >=.987 and <=1.030&&Math.Abs(pulse.M11-pulse.M22)<.0001&&
+            pulse.OffsetX==0&&pulse.OffsetY==0&&mark.RenderTransformOrigin==new Point(.5,.5):pulse.IsIdentity;
+        Expect(shortcut.RenderTransform.Value.IsIdentity&&pulseOnly&&
+            (!Animate||carrier?.RenderTransform is TransformGroup&&carrier.RenderTransform!=mark.RenderTransform),
+            "Icon animates independently of breathing and the click target");
         Notify("倒计时结束","",3);UpdateLayout();
         Expect(glint.Kind==LightKind.Timer&&(!Animate||glint.Blending),"Notification tint blends without changing priority");
         await Task.Delay(330);

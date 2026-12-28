@@ -92,38 +92,48 @@ internal partial class Notch
             if(heldAction==button&&!button.IsMouseOver){ReleaseHold();Ui(()=>Draw(true,true));}
         };
     }
-    static void MarkArrival(FrameworkElement emblem){
+    static void MarkArrival(FrameworkElement emblem,bool merged=false){
         // The icon alone can pop. Neither the transparent button nor the
         // text under a stationary pointer may move or turn white on click.
         if(emblem.ReadLocalValue(RenderTransformProperty)!=DependencyProperty.UnsetValue)return;
         var size=new ScaleTransform();
         emblem.RenderTransformOrigin=new Point(.5,.5);emblem.RenderTransform=size;
-        ScaleCue(size,.79,1,.048,211);
+        if(merged)ScaleCue(size,.926,1,.027,166);
+        else ScaleCue(size,.79,1,.048,211);
     }
-    static void AnimateFirstEmblem(FrameworkElement body){
-        UIElement? first=body is StackPanel {Orientation:Orientation.Vertical} stack&&stack.Children.Count>0?
+    static void RevealNotice(FrameworkElement body,bool merged){
+        // Keep every existing row fully legible, including another
+        // conversation from the same app. The incoming row alone fades.
+        UIElement first=body is StackPanel {Orientation:Orientation.Vertical} stack&&stack.Children.Count>0?
             stack.Children[0]:body;
-        if(first is Button button)first=button.Content as UIElement;
+        BeginCue(first,OpacityProperty,Travel(merged?.735:.41,1,merged?126:156,Dissolve));
+        GreetReminder(first);
+        if(first is Button{Content:UIElement content})first=content;
         if(first is StackPanel {Orientation:Orientation.Horizontal} row&&row.Children.Count>0)first=row.Children[0];
         if(first is FrameworkElement icon&&first is not Button&&icon.ActualWidth<=48&&
-            (icon is Image||icon is TextBlock||icon is Border{Width:>0 and <=48}))MarkArrival(icon);
+            (icon is Image||icon is TextBlock||icon is Border{Width:>0 and <=48}))MarkArrival(icon,merged);
     }
     long presentedOrder;
+    bool presentedBody;
     void RenderNotices(bool show,double limit,bool sameSurface,bool motion){
-        bool keep=show&&sameSurface&&DetailHere&&LockedNotices&&
+        bool reveal=show&&DetailHere&&prefs.Body;
+        bool keep=show&&sameSurface&&DetailHere&&presentedBody==reveal&&LockedNotices&&
             logic.Messages.Any(m=>m.App==heldApp)&&notices.Child is ScrollViewer;
         if(!keep){
             ReleaseHold();
             long order=show?logic.CurrentCard.Order:0;
             bool enter=motion&&Animate&&show&&order>presentedOrder;
+            // Store only the offset. Never retain a previous card's text when
+            // privacy, routing or the identity of the newest notice changes.
+            double offset=show&&DetailHere&&sameSurface&&order==presentedOrder&&
+                reveal==presentedBody&&notices.Child is IslandList list?list.ReadingPosition:0;
+            presentedBody=reveal;
             presentedOrder=order;
             var body=show?(DetailHere?NoticeList():IconNotice()):null;
-            if(enter&&body!=null)AnimateFirstEmblem(body);
-            notices.Child=body==null?null:Scroll(body,limit);
-            // Incoming ink eases in on the fixed hit target. Never keep a
-            // departing chat row alive or fade it back over another alert.
-            if(enter)notices.BeginAnimation(OpacityProperty,Travel(.41,1,156,Dissolve));
-            else if(!show||!motion||!Animate)notices.BeginAnimation(OpacityProperty,null);
+            if(enter&&body!=null)RevealNotice(body,logic.CurrentCard.Chat is {Count:>1});
+            var next=body==null?null:Scroll(body,limit);
+            notices.Child=next;
+            next?.RestorePosition(offset);
         }else if(notices.Child is ScrollViewer old)old.MaxHeight=limit;
     }
     View historyBack=View.Home;

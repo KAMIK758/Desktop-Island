@@ -39,16 +39,51 @@ internal partial class Notch
             dc.DrawRoundedRectangle(Ink,null,bounds,r,r);
             if(exposed<1.5)dc.Pop();
         }
-        static void Disc(DrawingContext dc,Rect bounds,double shine,double hover){
+        // This reflection lives wholly inside each released cap. Its
+        // position follows the extension, not the time since MouseEnter,
+        // so it takes the same path back after an interruption.
+        readonly TranslateTransform streakPosition=new();
+        Pen? streak;
+        double glimmer;
+        void Reflect(double split,double scale,double count){
+            glimmer=0;
+            if(progress<=0||progress>=1||!Animate)return;
+            double speed=Math.Abs(axes[Menu].Speed(progress))*96+
+                Math.Abs(axes[R].Speed(progress))*3.8+
+                Math.Abs(axes[X].Speed(progress))*1.46+
+                Math.Abs(axes[Mic].Speed(progress)+axes[Cam].Speed(progress)+axes[Loc].Speed(progress))*36;
+            glimmer=.84*Ease(speed)*Ease(scale);
+            if(glimmer<.002)return;
+            if(streak==null){
+                var brush=new RadialGradientBrush(new GradientStopCollection{
+                    new(Color.FromArgb(102,216,241,255),0),
+                    new(Color.FromArgb(56,202,226,255),.42),
+                    new(Color.FromArgb(0,183,210,247),1)}){
+                    Center=new(.5,.055),GradientOrigin=new(.5,.055),
+                    RadiusX=.314,RadiusY=.228,RelativeTransform=streakPosition
+                };
+                streak=new Pen(brush,1.04);
+            }
+            streakPosition.X=-.49+.31*Ease(scale)+.13*Ease((count-1)*.5)+.47*Ease((split-.48)/.54);
+        }
+        void Disc(DrawingContext dc,Rect bounds,double shine,double hover){
             if(bounds.IsEmpty||shine<.003)return;
             double r=bounds.Height*.5;
             if(r<.2)return;
+            bool release=glimmer>.002&&r>5&&(bounds==Near||bounds==Far||bounds==Third);
             dc.PushOpacity(shine);
             bounds.Inflate(-.12,-.12);
             dc.DrawRoundedRectangle(Surface,Lip,bounds,r-.12,r-.12);
             if(r>3){
                 dc.PushOpacity(Math.Clamp(.34+.66*(1-shine)+.44*hover,0,1));
                 dc.DrawRoundedRectangle(CatchLight,null,bounds,r-.12,r-.12);
+                dc.Pop();
+            }
+            if(release){
+                Rect inside=bounds;
+                inside.Inflate(-1.29,-1.29);
+                dc.PushOpacity(glimmer);
+                dc.DrawRoundedRectangle(null,streak,inside,inside.Height*.5,inside.Height*.5);
                 dc.Pop();
             }
             if(Math.Abs(hover)>.001&&r>1){
@@ -133,7 +168,8 @@ internal partial class Notch
             dc.Pop();
             return true;
         }
-        static void Icon(DrawingContext dc,Rect box,Geometry glyph,Brush active,double used,double cross,
+        static readonly Geometry WaitArc=Frozen(Geometry.Parse("M16.14,14.48 A2.66,2.66 0 1 1 14.40,17.55"));
+        void Icon(DrawingContext dc,Rect box,Geometry glyph,Brush active,double used,double cross,
                          CaptureGroup state,bool busy,double opacity,double hover){
             if(box.IsEmpty||opacity<.003)return;
             double size=box.Width*(1+hover*(hover<0?.115:.065));
@@ -157,7 +193,11 @@ internal partial class Notch
                 dc.Pop();dc.Pop();
             }else if(busy||state.Blocked>0&&!state.Off||state.Failed>0){
                 dc.DrawEllipse(Ink,null,new Point(17,17),4.6,4.6);
-                if(busy)dc.DrawEllipse(null,Waiting,new Point(17,17),2.65,2.65);
+                if(busy){
+                    dc.PushTransform(waitingTurn);
+                    dc.DrawGeometry(null,Waiting,WaitArc);
+                    dc.Pop();
+                }
                 else dc.DrawLine(Waiting,new Point(14.7,17),new Point(19.3,17));
             }
             dc.Pop();dc.Pop();
@@ -250,6 +290,7 @@ internal partial class Notch
             Body(dc,Near,2);
             Body(dc,Far,Math.Max(cx+s-join,s-r));
             Body(dc,Third,Math.Max(lx+t-lastEdge,t-Math.Max(r,s)));
+            Reflect(split,scale,count);
             FinishDrops(dc,front,h1,h2);
             Icon(dc,MicIcon,Recorder,Flame,(double)GetValue(MicUse),(double)GetValue(MicBlock),status.Input,inputBusy,
                 Ease((mx-edge+1)/21)*Ease(m/13),h1);

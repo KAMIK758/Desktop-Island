@@ -7,16 +7,35 @@ using System.Windows.Threading;
 namespace Island;
 internal partial class Notch
 {
+    const int TraceMs=248;
     static readonly DrawingImage DoneMark=MakeCheck();
-    static DrawingImage MakeCheck(){
+    static DrawingImage MakeCheck(double elapsed=-1){
         var drawing=new DrawingGroup();
+        var ink=new Pen(B("#79D6FF"),1.9){
+            StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round
+        };
+        if(elapsed>=0){
+            // The path is about 6.4 pen widths long. The empty interval
+            // covers the whole path at t=0 and cannot repeat at the tip.
+            var dash=new DashStyle(new double[]{8.3,8.3},0);
+            ink.DashCap=PenLineCap.Round;
+            ink.DashStyle=dash;
+            BeginCue(dash,DashStyle.OffsetProperty,Travel(8.3,0,TraceMs,Curve(.33,.04,.56,1)),elapsed);
+        }
         using(var dc=drawing.Open()){
             dc.DrawEllipse(B("#19394B"),null,new(8,8),8,8);
-            dc.DrawGeometry(null,new Pen(B("#79D6FF"),1.9){
-                StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round},
-                Geometry.Parse("M3.9,8 L6.9,11 12.3,5.3"));
+            dc.DrawGeometry(null,ink,Geometry.Parse("M3.9,8 L6.9,11 12.3,5.3"));
         }
-        var img=new DrawingImage(drawing);img.Freeze();return img;
+        var img=new DrawingImage(drawing);
+        if(elapsed<0)img.Freeze();
+        return img;
+    }
+    DrawingImage FinishBadge(){
+        // Redrawing a card on another display or at another DPI must
+        // resume the same confirmation, never start a third pulse.
+        long elapsed=Now-checkAt;
+        return Animate&&checkAt>0&&elapsed>=0&&elapsed<TraceMs&&logic.TaskDone?.Order==checkOrder?
+            MakeCheck(elapsed):DoneMark;
     }
     Image? taskMark;
     long checkAt,checkOrder;
@@ -26,7 +45,7 @@ internal partial class Notch
     // The card covers the summary for 4 s. Begin on the card after pulse 2
     // and carry just the remaining confirmation into a visible summary.
     Image CompletionBadge()=>new(){Width=16,Height=16,IsHitTestVisible=false,
-        Source=logic.CompletionUntil<=Now?DoneMark:ChatGptMark};
+        Source=logic.CompletionUntil<=Now?FinishBadge():ChatGptMark};
 
     void SyncCheckmark(LightKind light){
         long now=Now;

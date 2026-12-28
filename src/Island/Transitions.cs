@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation.Peers;
 using System.Windows.Media.Animation;
 using System.Windows.Media;
 
@@ -7,31 +8,23 @@ namespace Island;
 
 internal partial class Notch
 {
-    Image? breathingLogo;
-    void StopBreathing(){
-        if(breathingLogo is not {} logo)return;
-        breathingLogo=null;
-        logo.BeginAnimation(OpacityProperty,null);
-    }
-    void BindBreathing(Image logo){
-        StopBreathing();
-        if(!Animate||!agent.Working||logic.Quiet||shape==Shape.Hidden)return;
-        breathingLogo=logo;
-        // A slightly longer exhalation, with a common phase across relayouts.
-        var pulse=new DoubleAnimationUsingKeyFrames{
-            BeginTime=TimeSpan.FromMilliseconds(-(Now%2900)),
-            RepeatBehavior=RepeatBehavior.Forever
-        };
-        pulse.KeyFrames.Add(new DiscreteDoubleKeyFrame(1,TimeSpan.Zero));
-        pulse.KeyFrames.Add(new SplineDoubleKeyFrame(.69,AtMs(1560),Curve(.39,0,.56,1)));
-        pulse.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(2900),Curve(.4,0,.51,1)));
-        logo.BeginAnimation(OpacityProperty,pulse);
-        logo.Unloaded+=(_,_)=>{if(breathingLogo==logo)StopBreathing();};
-    }
-
     // Only the previous overview may fade out. Never retain message cards,
     // clipboard entries or interactive tools, even during rapid switches.
-    readonly Border outgoing=new(){
+    // This layer is only the departing paint. A transparent, non-hit-testable
+    // Border alone would still expose the *previous* buttons and titles via
+    // UI Automation until the last keyframe. End the old tree at the layer,
+    // keeping the actual page, focus and commands on their normal WPF peers.
+    sealed class PaintPeer(FrameworkElement owner):FrameworkElementAutomationPeer(owner)
+    {
+        protected override bool IsContentElementCore()=>false;
+        protected override bool IsControlElementCore()=>false;
+        protected override List<AutomationPeer>? GetChildrenCore()=>null;
+    }
+    sealed class DepartingLayer:Border
+    {
+        protected override AutomationPeer OnCreateAutomationPeer()=>new PaintPeer(this);
+    }
+    readonly Border outgoing=new DepartingLayer(){
         HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,
         IsHitTestVisible=false,Focusable=false,Visibility=Visibility.Collapsed
     };
@@ -58,6 +51,9 @@ internal partial class Notch
         bool wasSummary=Overview(previous,lastView,lastHover);
         bool willSummarize=Overview(shape,view,hoverView);
         bool continuing=lastMode==Mode.Music&&mode==Mode.Music&&lastSong==media?.Title;
+        bool compatible=lastMode==mode&&(mode!=Mode.Music||continuing);
+        bool detailed=previous is Shape.Peek or Shape.Panel&&shape is Shape.Peek or Shape.Panel&&
+            previous!=shape&&compatible;
         bool newSong=shape==Shape.Compact&&mode==Mode.Music&&lastSong!=media?.Title;
         lastSong=mode==Mode.Music?media?.Title:null;
         bool swapping=previous==shape&&wasSummary&&willSummarize&&(lastMode!=mode||newSong);
@@ -70,19 +66,22 @@ internal partial class Notch
         var oldAlpha=page.Opacity;
         double returned=outgoing.Child==null?0:Math.Min(1-oldAlpha,outgoing.Opacity);
         var origin=fade&&page.Child!=null?page.TranslatePoint(new Point(),shell):default;
-        var sources=fade&&resizing&&wasSummary&&continuing?CaptureSong():null;
+        var sources=fade&&resizing&&wasSummary&&compatible?CaptureSong(detailed):null;
         if(outgoing.Child!=null||page.HasAnimatedProperties)StopContentFade();
         if(!fade){
-            if(!wasSummary&&willSummarize&&previous!=shape&&motion&&Animate&&page.IsLoaded){
-                page.BeginAnimation(OpacityProperty,Travel(.46,1,149,Dissolve));
-                pageOffset.BeginAnimation(TranslateTransform.YProperty,SettleOffset(shape==Shape.Compact?3:-4,173));
+            // Fullscreen has one continuous opacity on the outer frame.
+            // Restarting an additional label fade here dims the whole page
+            // on every interrupted reveal, even with unchanged content.
+            if(!wasSummary&&willSummarize&&previous!=Shape.Hidden&&previous!=shape&&motion&&Animate&&page.IsLoaded){
+                BeginCue(page,OpacityProperty,Travel(.46,1,149,Dissolve));
+                BeginCue(pageOffset,TranslateTransform.YProperty,SettleOffset(shape==Shape.Compact?3:-4,173));
             }
             return;
         }
         int id=++fadeId;
         bool opening=shape==Shape.Panel||shape==Shape.Peek&&previous!=Shape.Panel;
-        int duration=swapping?180:opening?190:167;
-        int cross=swapping?124:114;
+        int duration=sources!=null?(detailed?252:opening?215:205):swapping?180:opening?190:167;
+        int cross=sources!=null?(detailed?163:opening?139:148):swapping?124:114;
         // A compact line and the overview occupy different baselines. Wait
         // for the widening mask before revealing the new text, then cross
         // quickly. On return, release the wide text before its ends clip.
@@ -101,10 +100,10 @@ internal partial class Notch
                     Curve(.4,0,.77,opening?.38:.74)));
                 fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(center+26),Curve(.3,.10,.58,1)));
             }else{
-                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(.505*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame((sources!=null?.677:.505)*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
                 fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(cross),Curve(.33,.49,.58,1)));
             }
-            outgoing.BeginAnimation(OpacityProperty,fadeOut);
+            BeginCue(outgoing,OpacityProperty,fadeOut);
             if(resizing&&sources==null)exitOffset.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(0,opening?2.5:-4,TimeSpan.FromMilliseconds(110)){
                     EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});
@@ -119,14 +118,14 @@ internal partial class Notch
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.86),AtMs(center+24),Curve(.42,0,.70,.90)));
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.19,opening?.59:.71,.55,1)));
         }else{
-            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(sources!=null?.686:.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.985),AtMs(cross),Curve(.32,.58,.57,.96)));
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.22,.74,.6,1)));
         }
         fadeIn.Completed+=(_,_)=>{if(fadeId==id)StopContentFade();};
-        page.BeginAnimation(OpacityProperty,fadeIn);
-        if(sources!=null)LinkSong(sources,duration);
-        else if(resizing)pageOffset.BeginAnimation(TranslateTransform.YProperty,SettleOffset(opening?-6:4,duration));
+        BeginCue(page,OpacityProperty,fadeIn);
+        if(sources!=null)LinkSong(sources,duration,detailed);
+        else if(resizing)BeginCue(pageOffset,TranslateTransform.YProperty,SettleOffset(opening?-6:4,duration));
     }
     static DoubleAnimationUsingKeyFrames SettleOffset(double distance,int ms)=>
         Travel(distance,0,ms,Float,-distance*.058);

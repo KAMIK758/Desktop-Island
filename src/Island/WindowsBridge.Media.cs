@@ -17,6 +17,9 @@ internal sealed record MediaInfo(string Title, string Artist, bool Playing,
     // Preserve the media application's ID even when only the track position changes.
     public string SourceAppId { get; init; } = "";
     public bool CanSeek { get; init; }
+    public double PlaybackRate { get; init; } = 1;
+    public double Speed => ValidSpeed(PlaybackRate);
+    public static double ValidSpeed(double? value) => value is >0 and <=8 ? value.Value : 1;
 }
 
 internal sealed partial class WindowsBridge
@@ -207,14 +210,15 @@ internal sealed partial class WindowsBridge
                         catch { } // Control and timing still work without metadata.
                     }
 
-                    var (position, duration) = Timing(session, playing, playback.PlaybackRate);
+                    var speed = MediaInfo.ValidSpeed(playback.PlaybackRate);
+                    var (position, duration) = Timing(session, playing, speed);
                     var controls = playback.Controls;
                     var toggle = controls.IsPlayPauseToggleEnabled ||
                         (playing ? controls.IsPauseEnabled : controls.IsPlayEnabled);
                     var fallback = IsQQMusic(id) ? "QQ 音乐" : "音乐";
                     Publish(new MediaInfo(title.Length == 0 ? fallback : title,
                         artist, playing, position, duration, toggle,
-                        controls.IsNextEnabled, controls.IsPreviousEnabled, cover) { SourceAppId = id, CanSeek = controls.IsPlaybackPositionEnabled && duration>TimeSpan.Zero && title.Length>0 });
+                        controls.IsNextEnabled, controls.IsPreviousEnabled, cover) { SourceAppId = id, PlaybackRate = speed, CanSeek = controls.IsPlaybackPositionEnabled && duration>TimeSpan.Zero && title.Length>0 });
 
                     // Timeline refresh is only needed for a playing session. An event
                     // from the player or a control button wakes this loop sooner.
@@ -233,7 +237,7 @@ internal sealed partial class WindowsBridge
         }
     }
 
-    static (TimeSpan Position, TimeSpan Duration) Timing(Session session, bool playing, double? rate)
+    static (TimeSpan Position, TimeSpan Duration) Timing(Session session, bool playing, double rate)
     {
         try
         {
@@ -244,9 +248,11 @@ internal sealed partial class WindowsBridge
             var age = DateTimeOffset.UtcNow - t.LastUpdatedTime;
             // SMTC may update the timeline only on seeks or play/pause. Never advance
             // streams without a duration or based on a missing origin timestamp.
-            if (playing && age > TimeSpan.Zero && age < duration)
-                position += age.TotalSeconds * (rate is > 0 and <= 8 ? rate.Value : 1);
-            return (TimeSpan.FromSeconds(Math.Clamp(Math.Floor(position), 0, duration.TotalSeconds)), duration);
+            if (playing && age > TimeSpan.Zero && age.TotalSeconds < duration.TotalSeconds / rate + 1)
+                position += age.TotalSeconds * rate;
+            // Round only the displayed timestamp. Quantizing the source here
+            // makes the position jump backwards between sub-second reports.
+            return (TimeSpan.FromSeconds(Math.Clamp(position, 0, duration.TotalSeconds)), duration);
         }
         catch { return default; }
     }

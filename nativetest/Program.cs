@@ -212,6 +212,8 @@ static partial class Integration
             bool pending=args.Length==2&&args[1]=="--pending";
             bool privacy=args.Length==2&&args[1]=="--privacy";
             bool location=args.Length==2&&args[1] is "--location" or "--location-signal" or "--location-observe" or "--location-replay" or "--water-return";
+            bool rhythm=args.Length==2&&args[1].StartsWith("--rhythm-",StringComparison.Ordinal);
+            bool monitorCheck=args.Length==2&&args[1].StartsWith("--monitor-",StringComparison.Ordinal);
             bool waterHit=args.Length==2&&args[1]=="--water-hit";
             bool snip=args.Length==2&&args[1]=="--snip";
             bool sensors=args.Length==2&&args[1]=="--sensors";
@@ -219,11 +221,18 @@ static partial class Integration
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
-            if(snip||privacy||location||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist" or "--compose" or "--feel")Call(win,"PrepareDisplayCheck");
+            if(rhythm||monitorCheck||snip||privacy||location||waterHit||pending||panel||pointer||drops||still||hourly||args.Length==2&&args[1] is "--signals" or "--cadence" or "--idle-cadence" or "--coexist" or "--compose" or "--feel")Call(win,"PrepareDisplayCheck");
             if(args.Length==2&&args[1]=="--reel")win.Opacity=0;
             win.Loaded+=async(_,_)=>{
                 try {
-                    if(args.Length==2&&args[1]=="--water-motion")await WaterMotion(win,assembly);
+                if(args.Length==2&&args[1]=="--rhythm-spacing")SpacingProbe(win);
+                else if(args.Length==2&&args[1]=="--rhythm-clock")TimingProbe(win);
+                else if(args.Length==2&&args[1]=="--rhythm-contour")ContourProbe(win,assembly);
+                else if(args.Length==2&&args[1]=="--rhythm-turn")TurnProbe(win);
+                    else if(args.Length==2&&args[1] is "--rhythm-cost" or "--rhythm-layers" or "--rhythm-layout" or "--rhythm-access" or "--rhythm-rows" or "--rhythm-gallery" or "--rhythm-gallery-nav" or "--rhythm-gallery-swipe" or "--rhythm-gallery-all" or "--rhythm-compact" or "--rhythm-crowded" or "--rhythm-depth" or "--rhythm-burst" or "--rhythm-soak" or "--rhythm-tabs" or "--rhythm-rail-pixels" or "--rhythm-press" or "--rhythm-wheel" or "--rhythm-grip" or "--rhythm-swipe" or "--rhythm-middle" or "--rhythm-tail" or "--rhythm-input-life" or "--rhythm-album" or "--rhythm-scrub" or "--rhythm-tempo" or "--rhythm-wave" or "--rhythm-songs" or "--rhythm-sleeve" or "--rhythm-media-life" or "--rhythm-numbers" or "--rhythm-codex" or "--rhythm-value-grid" or "--rhythm-counter-life" or "--rhythm-weather" or "--rhythm-forecast" or "--rhythm-forecast-fit" or "--rhythm-rain" or "--rhythm-forecast-resize" or "--rhythm-water" or "--rhythm-liquid" or "--rhythm-water-clock" or "--rhythm-water-edge" or "--rhythm-hue" or "--rhythm-light-path" or "--rhythm-notices" or "--rhythm-onset" or "--rhythm-check" or "--rhythm-reactions" or "--rhythm-handoff" or "--rhythm-reentry" or "--rhythm-parcel" or "--rhythm-reuse" or "--rhythm-flashes" or "--rhythm-wellness")await LayerProbe(win,assembly,args[1]);
+                    else if(rhythm)await Rhythm(win,assembly,args[1]);
+                    else if(monitorCheck)await MonitorCheck(win,assembly,args[1]);
+                    else if(args.Length==2&&args[1]=="--water-motion")await WaterMotion(win,assembly);
                     else if(args.Length==2&&args[1]=="--reel")await MotionReel(win,assembly);
                     else if(args.Length==2&&args[1]=="--feel")await FeelProbe(win,assembly);
                     else if(snip)await SnipProbe(win,assembly);

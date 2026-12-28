@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 namespace Island;
 internal partial class Notch
 {
@@ -61,12 +62,13 @@ internal partial class Notch
     FrameworkElement WeatherSummary(bool interactive)
     {
         var w=Current;
-        var details=Row(WeatherArt(w,24,interactive),Space(9),RefreshInk(Text(WeatherLabel,13,White,true),"sky"));
+        var lead=Row(WeatherArt(w,24,interactive),Space(9),RefreshInk(Text(WeatherLabel,13,White,true),"sky"));
+        var details=Row(SharedPart(Part.Sky,lead));
         if(!interactive&&w!=null)
             return ForecastOnHover(Split(details,PreviewTemperature(w,15)),w);
         if(w!=null){
             details.Children.Add(Space(9));
-            details.Children.Add(Temperature(w,15));
+            details.Children.Add(SharedPart(Part.Degrees,Temperature(w,15)));
         }
         if(leader.weatherBusy||leader.offline&&w!=null)
             details.Children.Add(MarginOf(Text(leader.weatherBusy?"刷新中":"离线缓存",11.5,Grey),9));
@@ -93,11 +95,13 @@ internal partial class Notch
         }
         var w=Current;
         var subtitle=leader.weatherBusy?"正在刷新…":w==null?"暂时无法获取天气":$"{(leader.offline?"离线缓存":"更新于")}  {w.Time.LocalDateTime:HH:mm}";
-        var info=Stack(Split(Row(WeatherArt(w,54,true),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),RefreshInk(Text(WeatherLabel,13,Grey),"sky"))),Temperature(w,33)),
+        var info=Stack(Split(Row(SharedPart(Part.Sky,WeatherArt(w,54,true)),Space(12),Stack(Text(prefs.Place.Label,16,White,true,164),Space(0,3),SharedPart(Part.Conditions,RefreshInk(Text(WeatherLabel,13,Grey),"sky")))),SharedPart(Part.Degrees,Temperature(w,33))),
             MarginOf(Split(Text(subtitle,12,Grey),Row(Symbol("\uE72C","刷新天气",async()=>await RefreshWeather(),Grey,14),Space(5),Btn(Text("更换地点",12),()=>Go(View.Location),Muted))),0,8));
         var p=Stack(w==null?info:ForecastOnHover(info,w));
-        p.Children.Add(Credit());
-        if(media is {Playing:false})p.Children.Add(ResumeRow());
+        var caption=Stack(Credit());
+        caption.RenderTransform=weatherCredit=new TranslateTransform();
+        if(media is {Playing:false})caption.Children.Add(ResumeRow());
+        p.Children.Add(caption);
         return p;
     }
     FrameworkElement Credit(){

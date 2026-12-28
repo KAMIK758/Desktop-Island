@@ -13,12 +13,6 @@ internal partial class Notch
         CornerRadius=new(5),IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Top,
         HorizontalAlignment=HorizontalAlignment.Right,Visibility=Visibility.Collapsed
     };
-    void RefreshWaitingMarker(){
-        bool slim=shape==Shape.Bar;
-        WaitingMarker.Width=WaitingMarker.Height=slim?4:8;
-        WaitingMarker.Margin=new Thickness(0,slim?1:6,slim?25:30,0);
-        WaitingMarker.Visibility=agent.NeedsInput&&!logic.Quiet&&shape!=Shape.Hidden?Visibility.Visible:Visibility.Collapsed;
-    }
     static Brush QuotaInk(string label,bool weekly){
         if(label.StartsWith("上次",StringComparison.Ordinal)||!label.EndsWith('%'))return Grey;
         int index=label.LastIndexOf(' ')+1;
@@ -55,7 +49,8 @@ internal partial class Notch
         }
     }
     FrameworkElement QuotaPeriod(string? weekly,DateTimeOffset? reset){
-        var label=Number(QuotaText(week:weekly),weekly==null?"quota":"week");
+        FrameworkElement label=Number(QuotaText(week:weekly),weekly==null?"quota":"week");
+        if(weekly==null)label=SharedPart(Part.Allowance,label);
         if(reset is not {} time)return label;
         return Stack(label,Space(0,1),ClockLabel(now=>ResetIn(time,now),11,Grey,true));
     }

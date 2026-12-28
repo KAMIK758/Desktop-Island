@@ -23,7 +23,8 @@ internal partial class Notch
     void ResetPreview(){
         hoverView=HoverView.Overview;
         favoritePage=0;
-        previewFloor=0;previewBody=null;
+        StopRecordLayout();
+        previewFloor=0;previewBody=null;previewLead=previewCaption=previewKeys=null;swipe=null;
         wheelAt=smallWheelAt=0;lastWheelDirection=wheelRemainder=0;
     }
 
@@ -70,20 +71,15 @@ internal partial class Notch
             double y=TranslatePoint(p,previewBody).Y;
             previewFloor=Math.Clamp(y+6,0,previewBody.ActualHeight);
         }
+        StartSwipe(direction,record:target!=HoverView.Apps);
         hoverView=target;
         Draw();
-        if(Animate&&previewBody!=null){
-            Arrival(previewBody,-direction*21,238,.38);
-            if(hoverView==HoverView.Apps&&favoriteCells!=null){
-                int j=0;
-                foreach(var key in favoriteCells.Children.OfType<Button>())
-                    if(key.Content is FrameworkElement art)Arrival(art,-direction*4.5,196,.51,9*(j++));
-            }
-        }
         return true;
     }
 
     FrameworkElement Preview(){
+        StopRecordLayout();
+        previewLead=previewCaption=previewKeys=null;
         var p=Stack();
         p.Width=hoverView==HoverView.Overview&&mode==Mode.Weather?(Current==null?286:234):FullWidth;
         FrameworkElement body;
@@ -91,18 +87,19 @@ internal partial class Notch
         else if(previewPlayer)body=Player();
         else if(mode==Mode.Weather){
             var w=Current;
-            var label=RefreshInk(Text(WeatherLabel,14,White,true),"sky");
-            if(w==null)body=Split(Row(WeatherArt(null,35),Space(12),Stack(label,Space(0,3),
+            var label=SharedPart(Part.Conditions,RefreshInk(Text(WeatherLabel,14,White,true),"sky"));
+            if(w==null)body=Split(Row(SharedPart(Part.Sky,WeatherArt(null,35)),Space(12),Stack(label,Space(0,3),
                 Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,171))),SnipButton());
-            else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),PreviewTemperature(w,18)),w);
+            else body=ForecastOnHover(Split(Row(SharedPart(Part.Sky,WeatherArt(w,31)),Space(10),label),PreviewTemperature(w,18)),w);
         }else{
             // Keep the overview's existing read-only music summary. Only
             // the dedicated player view has transport buttons.
             var overview=Stack();
             if(mode==Mode.Music){
                 var artist=string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist;
-                overview.Children.Add(Split(Row(SongPart(Part.Cover,Cover(media,38)),Space(12),Stack(SongPart(Part.Title,Text(media.Title,14,White,true,252)),
-                    Space(0,3),ArtistSlot(artist,12,252))),SongPart(Part.Wave,Wave())));
+                var heading=PreviewCaption(Stack(SongPart(Part.Title,Text(media.Title,14,White,true,252)),
+                    Space(0,3),ArtistSlot(artist,12,252)));
+                overview.Children.Add(Split(Row(Cover(media,38),Space(12),heading),SongPart(Part.Wave,Wave())));
                 if(media.Duration>TimeSpan.Zero)overview.Children.Add(MarginOf(TimelineBar(media,true),0,5));
                 else overview.Children.Add(Divider());
             }
@@ -115,6 +112,7 @@ internal partial class Notch
         }
         body.VerticalAlignment=VerticalAlignment.Center;
         previewBody=new Grid{MinHeight=previewFloor,Children={body}};
+        PresentSwipe();
         p.Children.Add(previewBody);
         if(shelf.Files.Count>0){
             p.Children.Add(Divider());
@@ -146,6 +144,7 @@ internal partial class Notch
         // ButtonBase handles active controls. Swallow gaps and disabled buttons
         // here so that the shell's click-to-open gesture cannot take over.
         var guard=new Border{Background=Brushes.Transparent,Child=controls,VerticalAlignment=VerticalAlignment.Center};
+        if(shape==Shape.Peek)previewKeys=guard;
         guard.MouseLeftButtonDown+=(_,e)=>e.Handled=true;
         return guard;
     }

@@ -12,6 +12,9 @@ internal sealed class UnreadLight : FrameworkElement
 {
     readonly MatrixTransform focalPoint=new();
     AnimationClock? sweepClock;
+    double launchDistance;
+    bool launchReverse;
+    double colorAge;
     (double Width,double Height,double Shoulder,double Inset,bool Capsule) sweepShape;
     GradientStopCollection? liveBand;
     (double Offset,Color Color)[]? previousBand;
@@ -53,10 +56,13 @@ internal sealed class UnreadLight : FrameworkElement
                 from=Color.FromArgb(to.A,Mix(left.Color.R,right.Color.R),Mix(left.Color.G,right.Color.G),Mix(left.Color.B,right.Color.B));
             }else from=Color.FromArgb(to.A,old[0].Color.R,old[0].Color.G,old[0].Color.B);
         }
+        // Seed the brush with the previous *visible* colour before WPF's
+        // first tick. A layout in the middle of the same change resumes
+        // from the elapsed fraction, without replaying the old hue.
         var color=new ColorAnimation(from,to,TimeSpan.FromMilliseconds(BlendMs)){
-            FillBehavior=FillBehavior.Stop,BeginTime=TimeSpan.FromMilliseconds(Math.Min(0,blendedAt-Environment.TickCount64)),
+            FillBehavior=FillBehavior.Stop,
             EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
-        brush.BeginAnimation(key,color);
+        Notch.BeginCue(brush,key,color,colorAge);
     }
     Pen Solid(Color color,double width){
         var ink=new SolidColorBrush(color);
@@ -101,6 +107,9 @@ internal sealed class UnreadLight : FrameworkElement
         if(focalPoint.HasAnimatedProperties)focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
     public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0,bool reply=false,long end=0){
+        bool wasOff=Kind==LightKind.Off||Visibility!=Visibility.Visible;
+        bool wasDone=Kind==LightKind.Completed;
+        bool motionChanged=animate!=moving;
         bool colorChanged=Kind!=kind||pulseId!=eventId;
         if(!moving||kind==LightKind.Off||Kind==LightKind.Off){blendedAt=0;previousBand=null;}
         else if(Kind!=kind){
@@ -133,7 +142,7 @@ internal sealed class UnreadLight : FrameworkElement
         if(kind==LightKind.Completed){
             // WPF applies new animation clocks on its next tick. Keep the
             // underlying value dark both before the first tick and after flash 2.
-            if(colorChanged||!animate){
+            if(colorChanged||motionChanged||!animate){
                 BeginAnimation(OpacityProperty,null);
                 Opacity=animate?0:1;
                 if(animate){
@@ -141,37 +150,51 @@ internal sealed class UnreadLight : FrameworkElement
                     // Resume its original timeline instead of flashing twice more.
                     var pulses=Pulses();
                     var elapsed=end==0?0:Math.Clamp(Environment.TickCount64-end+Logic.CompletionMs,0,Logic.CompletionMs);
-                    pulses.BeginTime=TimeSpan.FromMilliseconds(-elapsed);
-                    BeginAnimation(OpacityProperty,pulses);
+                    Notch.BeginCue(this,OpacityProperty,pulses,elapsed);
                 }
             }
             return;
         }
-        if(colorChanged)Opacity=1;
-        if(!animate||Blending)BeginAnimation(OpacityProperty,null);
-        else if(transition||changed){
-            // Delay the light until the clipping mask is near its final size.
-            if(transition){
+        // A level change, route change or rounded corner is not a new
+        // notification. Keep a running light at its current intensity.
+        if(!animate){
+            Opacity=1;
+            BeginAnimation(OpacityProperty,null);
+        }else if(wasOff||wasDone){
+            double from=wasDone?Opacity:0;
+            Opacity=1;
+            DoubleAnimationBase appear;
+            if(transition&&wasOff){
                 var frames=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
                 frames.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,TimeSpan.Zero));
                 frames.KeyFrames.Add(new LinearDoubleKeyFrame(0,TimeSpan.FromMilliseconds(105)));
                 frames.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(240),new KeySpline(.33,0,.39,1)));
-                BeginAnimation(OpacityProperty,frames);
-            }else BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(146)){
-                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
+                appear=frames;
+            }else appear=new DoubleAnimation(from,1,TimeSpan.FromMilliseconds(146)){
+                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+            appear.FillBehavior=FillBehavior.Stop;
+            Notch.BeginCue(this,OpacityProperty,appear);
         }
     }
     static PathGeometry Track(double w,double h,double shoulder,double inset,bool closed){
-        double left=shoulder+inset,right=w-left,top=inset,bottom=h-inset;
-        double radius=Math.Clamp(Math.Min(h/2,25)-inset,0,(right-left)/2);
-        double flare=closed?radius:Math.Min(h*.39,shoulder);
+        var profile=new Contour(h,shoulder);
+        double left=shoulder+inset,right=w-left,top=closed?inset:0,bottom=h-inset;
+        double radius=Math.Clamp(profile.Radius-inset,0,(right-left)/2);
+        double flare=closed?radius:profile.Flare;
         double tip=closed?left+radius:Math.Max(inset,left-flare);
         double tangent=closed?top+radius:Math.Min(bottom-radius,top+flare);
         // Start at the left shoulder. The waterfall has no stroke across the screen edge.
         var path=new PathFigure{StartPoint=new Point(tip,top),IsFilled=true,IsClosed=closed};
-        void Line(double x,double y)=>path.Segments.Add(new LineSegment(new Point(x,y),true));
-        void Curve(double cx,double cy,double x,double y)=>path.Segments.Add(
-            new QuadraticBezierSegment(new Point(cx,cy),new Point(x,y),true));
+        Point previous=path.StartPoint;
+        void Line(double x,double y){
+            previous=new Point(x,y);
+            path.Segments.Add(new LineSegment(previous,true));
+        }
+        void Curve(double cx,double cy,double x,double y){
+            var end=new Point(x,y);
+            profile.Bend(previous,new Point(cx,cy),end).Append(path);
+            previous=end;
+        }
         Curve(left,top,left,tangent);
         Line(left,bottom-radius);
         Curve(left,bottom,left+radius,bottom);
@@ -184,25 +207,37 @@ internal sealed class UnreadLight : FrameworkElement
         g.Freeze();
         return g;
     }
-    static double Length(PathGeometry geometry){
+    static double Length(PathGeometry geometry,Point? anchor,out double fraction){
+        fraction=0;
         if(geometry.Figures.Count==0)return 0;
         var figure=geometry.Figures[0];
         double length=0;
         Point last=figure.StartPoint;
-        void Add(Point p){length+=(p-last).Length;last=p;}
+        double nearest=double.MaxValue,at=0;
+        void Add(Point p){
+            var side=p-last;
+            double line=side.Length;
+            if(anchor is {} q&&line>.0001){
+                double t=Math.Clamp(Vector.Multiply(q-last,side)/(line*line),0,1);
+                double miss=(q-(last+t*side)).LengthSquared;
+                if(miss<nearest){at=length+t*line;nearest=miss;}
+            }
+            length+=line;last=p;
+        }
         foreach(var part in figure.Segments){
             if(part is LineSegment line)Add(line.Point);
-            else if(part is QuadraticBezierSegment q){
+            else if(part is BezierSegment q){
                 // WPF can discard unfilled open paths when flattening for a fill.
                 // Measure this stroke directly, only on a size or shape change.
                 Point start=last;
-                for(int i=1;i<=24;i++){
-                    double u=i/24d;
-                    Add(start+(q.Point1-start)*(2*u*(1-u))+(q.Point2-start)*(u*u));
+                for(int i=1;i<=16;i++){
+                    double u=i/16d,v=1-u;
+                    Add(start+(q.Point1-start)*(3*u*v*v)+(q.Point2-start)*(3*u*u*v)+(q.Point3-start)*(u*u*u));
                 }
             }
         }
         if(figure.IsClosed)Add(figure.StartPoint);
+        if(anchor!=null&&length>0)fraction=at/length;
         return length;
     }
     // Map distance back to clock time when a changing outline creates a
@@ -217,8 +252,11 @@ internal sealed class UnreadLight : FrameworkElement
     protected override void OnRender(DrawingContext dc){
         // Preserve progress on the perimeter across shape changes. A redraw
         // must not teleport an active light to the start of its new path.
-        double progress=sweepClock?.CurrentProgress??0;
-        bool reverse=sweepClock?.CurrentGlobalSpeed<0;
+        // Several DPI or layout updates can arrive before the first clock
+        // tick. Retain the launch position including the waterfall return.
+        double progress=sweepClock==null?0:sweepClock.CurrentProgress??launchDistance;
+        bool reverse=sweepClock!=null&&(sweepClock.CurrentGlobalSpeed is {} speed?speed<0:launchReverse);
+        colorAge=Blending?Math.Clamp(Environment.TickCount64-blendedAt,0,BlendMs):0;
         double w=ActualWidth,h=ActualHeight;
         if(Visibility!=Visibility.Visible||h<3||w<2*shoulder+12){Stop();return;}
         bool slim=h<10;
@@ -229,10 +267,20 @@ internal sealed class UnreadLight : FrameworkElement
         var geometry=(w,h,shoulder,inset,capsule);
         // A palette change leaves the active sweep clock untouched, including
         // the return leg of the open waterfall path.
+        // A closed track also contains the top ledge. At a shape change
+        // its distance fraction means something entirely different. Project
+        // the old point onto the new path during the existing length pass.
+        Point? anchor=null;
+        if(sweepClock!=null&&sweepShape.Capsule!=capsule&&sweepShape.Height>0&&sweepShape.Width>0){
+            var point=SamplePoint;
+            anchor=new Point(w*.5+(point.X-sweepShape.Width*.5)*(w-2*shoulder)/
+                Math.Max(1,sweepShape.Width-2*sweepShape.Shoulder),point.Y*h/sweepShape.Height);
+        }
         if(!animate||Kind==LightKind.Completed||sweepShape!=geometry)Stop();
         sweepShape=geometry;
         var path=Track(w,h,shoulder,inset,capsule);
-        double length=PathLength=Length(path);
+        double length=PathLength=Length(path,anchor,out var projection);
+        if(anchor!=null)progress=projection;
         if(length<8)return;
         // Transform the path and the moving glow, never the pen thickness.
         // The clock uses its own immutable path so a spring does not restart it.
@@ -267,6 +315,7 @@ internal sealed class UnreadLight : FrameworkElement
         if(animate&&sweepClock==null){
             // Match the initial frame of the replacement clock even before
             // WPF delivers its first tick on a resized contour.
+            launchDistance=progress;launchReverse=!capsule&&reverse;
             path.GetPointAtFractionLength(progress,out var start,out var tangent);
             focalPoint.Matrix=new Matrix(tangent.X,tangent.Y,-tangent.Y,tangent.X,start.X,start.Y);
             if(!capsule){

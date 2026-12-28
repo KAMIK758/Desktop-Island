@@ -57,6 +57,11 @@ internal partial class Notch : Window
         handle=new WindowInteropHelper(this).Handle;
         SetStyle(handle,-20,GetStyle(handle,-20)|0x08000080);
         HwndSource.FromHwnd(handle)?.AddHook(WndProc);
+        // DpiChanged is a routed event. A child joining the live visual
+        // tree must not re-enumerate the desktop or snap the parent back.
+        DpiChanged+=(_,e)=>{
+            if(ReferenceEquals(e.OriginalSource,this)&&e.NewDpi.PixelsPerInchX!=layoutDpi)DpiSettled();
+        };
         if(test&&!screenCheck)SetWindowPos(handle,-2,-9000,-9000,0,0,0x11);
         else { display??=Forms.Screen.PrimaryScreen; SetPosition();Ui(SetPosition); }
         initialized=true;
@@ -110,6 +115,7 @@ internal partial class Notch : Window
     void StopHost()
     {
         closing=true;
+        ReleaseFrameTiming();
         selection?.Cancel();
         captureMonitor?.Dispose();water.Stop();
         hourlyDelay?.Stop();
@@ -139,19 +145,29 @@ internal partial class Notch : Window
         if(hotOk)UnregisterHotKey(handle,721);
         hotOk=prefs.Hotkey<3 && RegisterHotKey(handle,721,0x4003,"DIM"[prefs.Hotkey]);
     }
+    static Point DesktopPoint(nint packed,System.Drawing.Rectangle bounds){
+        // Native hit and wheel messages contain two 16-bit coordinates. Pick
+        // the equivalent signed value nearest the receiving monitor, even on
+        // desktops that extend past +/-32767 physical pixels.
+        int x=bounds.Left+bounds.Width/2,y=bounds.Top+bounds.Height/2;
+        return new Point(x+unchecked((short)((long)packed-x)),
+                         y+unchecked((short)(((long)packed>>16)-y)));
+    }
     nint WndProc(nint hwnd,int msg,nint wp,nint lp,ref bool handled)
     {
         if(msg==0x312 && wp==721){Mute();handled=true;}
         if(!test&&leader==this&&shellMessage!=0&&msg==shellMessage&&wp==0x8006)WechatSignal(lp,false);
-        if((!test||screenCheck)&&msg==0x2e0)Ui(SetPosition);
-        if(!test&&(msg==0x7e||msg==0x1a))leader.QueueDisplays();
-        if(!test&&leader==this&&(msg==0x219&&wp==7||msg==0x218&&wp==18))
-            captureMonitor?.Reconnect(); // topology change / resume
+        if(msg==0x2e0)DpiSettled();
+        if(!test&&leader==this){
+            bool reconnect=msg==0x219&&wp==7||msg==0x218&&wp==18;
+            if(reconnect||msg is 0x7e or 0x1a)QueueDisplays();
+            if(reconnect)captureMonitor?.Reconnect();
+        }
         if(msg==0x21&&!opened){handled=true;return 3;}
         // A WS_EX_NOACTIVATE overlay may receive a native wheel message
         // before WPF has updated its mouse target, especially at the top gap.
         if(msg==0x84||msg==0x20A){
-            var point=PointFromScreen(new Point(unchecked((short)(long)lp),unchecked((short)((long)lp>>16))));
+            var point=PointFromScreen(DesktopPoint(lp,display?.Bounds??default));
             if(msg==0x20A){
                 handled=WheelAtPoint(unchecked((short)((long)wp>>16)),point);
                 return 0;

@@ -51,7 +51,7 @@ internal partial class Notch
     Outline start,end,currentOutline;
     int motionId;
     static readonly DependencyProperty PhaseProperty=DependencyProperty.Register(
-        "Phase",typeof(double),typeof(Notch),new PropertyMetadata(1d,(d,e)=>((Notch)d).PaintOutline((double)e.NewValue)));
+        "Phase",typeof(double),typeof(Notch),new PropertyMetadata(1d,(d,e)=>((Notch)d).AdvanceOutline((double)e.NewValue)));
     void SetupMotion(){
         Content=surface;surface.Children.Add(Glass);surface.Children.Add(edgeBridge);
         surface.Children.Add(water);water.Request=TogglePrivacy;surface.Children.Add(frame);
@@ -73,11 +73,12 @@ internal partial class Notch
         sampledPhase=f;
         var value=currentOutline=SampleOutline(f);
         double h=value.Height,u=value.Round;
-        double y=CapsuleGap*u;
+        double y=CapsuleGap*Contour.Lift(u);
         double mid=(frame.ActualWidth>0?frame.ActualWidth:Width)/2;
         water.Follow(mid+value.Width*.5-Shoulder,y,h,value.Visible);
         if(lift.Y!=y)lift.Y=y;
         if(songLinks.Count>0)MoveSong(f);
+        if(footer!=null)FollowFooter(h,f);
         if(frame.Opacity!=value.Visible)frame.Opacity=value.Visible;
         if(end.Height>0&&glint.Kind!=LightKind.Off){
             double sx=(value.Width-2*Shoulder)/(end.Width-2*Shoulder);
@@ -93,26 +94,20 @@ internal partial class Notch
         }
         if(h<.5||value.Visible<.003){frame.Clip=Geometry.Empty;StyleCapsule(Geometry.Empty,0,0,0);return;}
         double left=mid-value.Width/2+Shoulder,right=2*mid-left;
-        // Round the change from semicircular ends into panel corners.
-        // A hard min() otherwise has a visible kink at height 50.
-        static double Limit(double a,double b,double softness){
-            double d=Math.Max(0,softness-Math.Abs(a-b));
-            return Math.Min(a,b)-d*d/(4*softness);
-        }
-        double bottom=y+h,r=Limit(h*.5,25,3.1),t=Limit(h*.39,Shoulder,1.85);
-        // Opposite tangents at the top make the two silhouettes meet smoothly.
-        double dx=r*u-t*(1-u),dy=r*u+t*(1-u);
+        var outline=new Contour(h,Shoulder);
+        double bottom=y+h,r=outline.Radius;
+        outline.Shoulder(u,out double dx,out double dy);
         var g=new StreamGeometry();
         using(var c=g.Open()){
             c.BeginFigure(new(left+dx,y),true,true);
             c.LineTo(new(right-dx,y),true,false);
-            c.QuadraticBezierTo(new(right,y),new(right,y+dy),true,false);
+            outline.Bend(new(right-dx,y),new(right,y),new(right,y+dy)).Append(c);
             c.LineTo(new(right,bottom-r),true,false);
-            c.QuadraticBezierTo(new(right,bottom),new(right-r,bottom),true,false);
+            outline.Bend(new(right,bottom-r),new(right,bottom),new(right-r,bottom)).Append(c);
             c.LineTo(new(left+r,bottom),true,false);
-            c.QuadraticBezierTo(new(left,bottom),new(left,bottom-r),true,false);
+            outline.Bend(new(left+r,bottom),new(left,bottom),new(left,bottom-r)).Append(c);
             c.LineTo(new(left,y+dy),true,false);
-            c.QuadraticBezierTo(new(left,y),new(left+dx,y),true,false);
+            outline.Bend(new(left,y+dy),new(left,y),new(left+dx,y)).Append(c);
         }
         g.Freeze();frame.Clip=g;StyleCapsule(g,u,value.Visible,h);
     }
@@ -125,7 +120,7 @@ internal partial class Notch
         UpdateEdge(w);
         SyncPrivacy(motion);
         SyncLight(motion&&end!=next&&glint.Kind!=CurrentLight());
-        if(next==end&&motion)return;
+        if(next==end&&motion){FollowFooter(currentOutline.Height,sampledPhase);return;}
         var from=currentOutline;
         bool run=motion&&Animate&&from.Width>0&&from!=next;
         double vx=horizontal.Speed(sampledPhase),vy=vertical.Speed(sampledPhase);
@@ -138,14 +133,15 @@ internal partial class Notch
             frame.Visibility=Visibility.Visible;
             shell.Width=rim.Width=w;shell.Height=rim.Height=h;
         }
-        content.BeginAnimation(OpacityProperty,null);
         if(!run){
+            ReleaseFrameTiming();
             BeginAnimation(PhaseProperty,null);
             PaintOutline(1);frame.Visibility=hidden?Visibility.Collapsed:Visibility.Visible;
             if(hidden)page.Child=null;
             return;
         }
         PlanMotion(from,next,vx,vy);
+        CarryHighlight();
         // WPF attaches the clock at the next composition pass. Count the
         // work already spent building this view, and avoid an extra duplicate
         // rest frame. Bound the lead even on a cold layout or a busy desktop.
@@ -159,10 +155,12 @@ internal partial class Notch
             while(lead<9.6&&Math.Max(Math.Abs(vertical.At(lead/motionMs)-from.Height),
                 Math.Abs(horizontal.At(lead/motionMs)-from.Width))<pixel)lead+=.6;
         }
+        BeginFrameTiming(lead);
         var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(motionMs)){
             BeginTime=TimeSpan.FromMilliseconds(-lead),FillBehavior=FillBehavior.Stop};
         phase.Completed+=(_,_)=>{
             if(id!=motionId||closing)return;
+            ReleaseFrameTiming();
             start=end;
             BeginAnimation(PhaseProperty,null);
             if(sampledPhase!=1)PaintOutline(1);
@@ -170,8 +168,6 @@ internal partial class Notch
         };
         BeginAnimation(PhaseProperty,phase,HandoffBehavior.SnapshotAndReplace);
         PaintOutline(0);
-        if(!hidden&&outgoing.Child==null&&from.Visible<.99)
-            content.BeginAnimation(OpacityProperty,Travel(Math.Clamp(from.Visible,0,1),1,138,Dissolve));
     }
     readonly DispatcherTimer desktopRefresh=new(){Interval=TimeSpan.FromMilliseconds(32)};
     nint foregroundHook,locationHook,minimizeHook;

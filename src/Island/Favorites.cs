@@ -11,6 +11,12 @@ internal partial class Notch
     int favoritePage;
     readonly Dictionary<string,Task<ImageSource?>> favoriteIcons=new(StringComparer.OrdinalIgnoreCase);
     ScrollViewer? favoriteList;
+    double favoriteScroll;
+    void RememberFavorites(){
+        if(favoriteList==null)return;
+        favoriteScroll=favoriteList is IslandList list?list.ReadingPosition:favoriteList.VerticalOffset;
+        favoriteList=null;
+    }
 
     static bool FavoritePath(string path)=>!string.IsNullOrWhiteSpace(path)&&
         System.IO.Path.IsPathFullyQualified(path)&&!path.StartsWith(@"\\")&&
@@ -58,7 +64,7 @@ internal partial class Notch
         var actions=Row();
         if(pages>1){
             Button Arrow(string glyph,string label,int step){
-                var b=PreviewKey(Symbol(glyph,label,()=>{favoritePage+=step;Draw();},White,13,null,28));
+                var b=PreviewKey(Symbol(glyph,label,()=>TurnFavoritePage(step),White,13,null,28));
                 b.IsEnabled=favoritePage+step>=0&&favoritePage+step<pages;
                 return b;
             }
@@ -69,7 +75,8 @@ internal partial class Notch
         }
         actions.Children.Add(PreviewKey(Btn(Text("管理",12,Mint,true),()=>Open(View.Tools),
             Selection,"管理常用应用",52,28)));
-        var body=Stack(Split(Row(Icon("\uE71D",15,Mint),Space(8),Text("常用应用",14,White,true)),actions),Space(0,7));
+        var title=PreviewHeading(Row(Icon("\uE71D",15,Mint),Space(8),Text("常用应用",14,White,true)));
+        var body=Stack(Split(title,actions),Space(0,7));
         if(prefs.Launch.Count==0){
             body.Children.Add(PreviewKey(Btn(Row(Icon("\uE710",14,Mint),Space(8),Text("添加常用应用",13)),()=>{
                 Open(View.Tools);
@@ -127,9 +134,7 @@ internal partial class Notch
         var apps=prefs.Launch;
         var panel=Stack(Split(Text("常用应用",13,Grey,true),
             Btn(Text("＋ 添加应用",12,Mint),AddApp,null,"添加常用应用")));
-        double offset=favoriteList?.VerticalOffset??0;
-        favoriteList=null;
-        if(apps.Count==0)return panel;
+        if(apps.Count==0){favoriteScroll=0;return panel;}
         var rows=Stack();
         foreach(var path in apps){
             var name=System.IO.Path.GetFileNameWithoutExtension(path);
@@ -150,8 +155,9 @@ internal partial class Notch
             },Grey,13);
             rows.Children.Add(MarginOf(Split(item,Row(up,down,remove)),0,4));
         }
-        favoriteList=Scroll(rows,144);
-        if(offset>0)favoriteList.ScrollToVerticalOffset(offset);
+        var list=Scroll(rows,144);
+        favoriteList=list;
+        if(favoriteScroll>0)list.RestorePosition(favoriteScroll);
         panel.Children.Add(favoriteList);
         return panel;
     }

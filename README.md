@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.5.2
+# 灵动岛 · Desktop Island v1.6.0
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 水滴合并更自然
+## 接上另一块屏幕，继续工作
 
-- 预览时放大定位图标，与麦克风、摄像头保持相同尺寸。
-- 调整合并阶段的外缘绘制和遮挡关系，减少收回过程中的重叠。
+- 针对热插拔、主副屏切换、负坐标和不同缩放重排窗口。空间不足时优先让面板内部滚动。
+- 保留输入和阅读位置，改进轮廓反向、媒体切换、列表反馈与水滴合并。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.2) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.0) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

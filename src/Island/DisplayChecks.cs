@@ -76,10 +76,17 @@ internal partial class Notch
             var text=Items(n.page).OfType<TextBlock>().SingleOrDefault(t=>t.Text==label);
             if(text==null||text.ActualWidth==0)return false;
             double x=text.TranslatePoint(new Point(),n.shell).X;
-            var natural=new FormattedText(label,System.Globalization.CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
+            // Check the actual formatting mode of this field. Ideal and
+            // Display have different advances at the same monitor DPI.
+            double WidthOf(TextFormattingMode formatting)=>new FormattedText(label,
+                System.Globalization.CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
                 new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,text.Foreground,
-                null,TextFormattingMode.Display,VisualTreeHelper.GetDpi(n).PixelsPerDip);
-            return text.ActualWidth+1.5>=natural.Width&&x>=Shoulder&&x+text.ActualWidth<=n.shell.ActualWidth-Shoulder+1&&
+                null,formatting,VisualTreeHelper.GetDpi(n).PixelsPerDip).Width;
+            double natural=WidthOf(TextOptions.GetTextFormattingMode(text));
+            var tail=text.ContentStart.GetInsertionPosition(System.Windows.Documents.LogicalDirection.Forward)
+                .GetPositionAtOffset(label.Length)!.GetCharacterRect(System.Windows.Documents.LogicalDirection.Backward);
+            log($"Measured quota {VisualTreeHelper.GetDpi(n).PixelsPerInchX}: rendered={text.ActualWidth:F3} text={natural:F3} previousCheck={WidthOf(TextFormattingMode.Display):F3} lastGlyphEnd={tail.Left:F3}");
+            return text.ActualWidth+.5>=natural&&tail.Left>0&&tail.Left<=text.ActualWidth+.5&&x>=Shoulder&&x+text.ActualWidth<=n.shell.ActualWidth-Shoulder+1&&
                 n.shell.ActualWidth<=n.Width&&n.content.ActualWidth<=n.shell.ActualWidth+1;
         }
         foreach(bool floating in new[]{false,true}){

@@ -15,6 +15,7 @@ internal partial class Notch
     Forms.Screen? display;
     DispatcherTimer? displayTimer;
     bool screenCheck,aligning;
+    const double HostWidth=BodyLimit+2*124,HostHeight=576;
     long checkScreensAt;
     string topology="";
     [DllImport("user32.dll")]static extern uint GetDpiForWindow(nint hwnd);
@@ -30,42 +31,129 @@ internal partial class Notch
         var device=Forms.Screen.FromPoint(Forms.Cursor.Position).DeviceName;
         return leader.members.FirstOrDefault(n=>n.display?.DeviceName==device)??leader;
     }
-    void QueueDisplays()
+    [DllImport("user32.dll")]static extern bool EnumDisplayMonitors(nint dc,nint clip,MonitorReader read,nint data);
+    delegate bool MonitorReader(nint monitor,nint dc,ref Rect32 bounds,nint data);
+    bool displayQueued,applyingDisplays,placementQueued;
+    // Read the active desktop on this dispatcher instead of keeping the
+    // Forms.AllScreens cache across dock, resume or remote-session switches.
+    static Forms.Screen[] LiveScreens()
+    {
+        var screens=new List<Forms.Screen>();
+        bool Read(nint monitor,nint dc,ref Rect32 bounds,nint data){
+            try{
+                if(bounds.Right<=bounds.Left||bounds.Bottom<=bounds.Top)return true;
+                var center=new System.Drawing.Point(bounds.Left+(bounds.Right-bounds.Left)/2,bounds.Top+(bounds.Bottom-bounds.Top)/2);
+                var s=Forms.Screen.FromPoint(center);
+                var b=s.Bounds;
+                if(b.Left!=bounds.Left||b.Top!=bounds.Top||b.Right!=bounds.Right||b.Bottom!=bounds.Bottom)return false;
+                if(!screens.Any(d=>d.DeviceName==s.DeviceName))screens.Add(s);
+                return true;
+            }catch(Exception ex)when(ex is ExternalException or InvalidOperationException or ArgumentException){
+                return false; // topology invalidated between enumeration and lookup
+            }
+        }
+        if(!EnumDisplayMonitors(0,0,Read,0)||screens.Count(s=>s.Primary)!=1)return [];
+        return screens.OrderByDescending(s=>s.Primary).ThenBy(s=>s.DeviceName,StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    void SettleDisplays()
     {
         if(closing)return;
         if(displayTimer==null){
-            displayTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(270)};
-            displayTimer.Tick+=(_,_)=>{displayTimer.Stop();SyncDisplays(true);};
+            displayTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(245)};
+            displayTimer.Tick+=(_,_)=>{displayTimer.Stop();SyncDisplays(false);};
         }
         displayTimer.Stop();displayTimer.Start();
     }
+    void QueueDisplays()
+    {
+        if(closing||leader!=this)return;
+        // Start promptly even when the dock sends a long burst, then check
+        // once after Windows has committed the final working areas and DPI.
+        if(!displayQueued){
+            displayQueued=true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
+                displayQueued=false;if(!closing)SyncDisplays(true);
+            });
+        }
+        SettleDisplays();
+    }
+    void DpiSettled()
+    {
+        if(closing||placementQueued||test&&!screenCheck)return;
+        placementQueued=true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,()=>{
+            placementQueued=false;
+            if(closing||leader.snipping)return;
+            if(test)AlignWindow();
+            else leader.QueueDisplays();
+        });
+    }
     void SyncDisplays(bool force)
     {
-        if(leader!=this||closing||snipping)return;
-        var screens=Forms.Screen.AllScreens.OrderByDescending(d=>d.Primary).ThenBy(d=>d.DeviceName).ToArray();
-        if(screens.Length==0)return;
-        var signature=string.Join("|",screens.Select(s=>$"{s.DeviceName}:{s.Bounds}:{s.WorkingArea}:{s.Primary}"));
-        if(!force&&topology==signature&&screens.Length==members.Count)return;
-        if(members.Any(n=>n.dragging||n.modal)){QueueDisplays();return;}
-        topology=signature;
-        display=screens[0];
-        foreach(var old in members.Skip(1).ToArray()){
-            if(!screens.Skip(1).Any(s=>s.DeviceName==old.display?.DeviceName))old.Close();
+        if(leader!=this||closing||snipping||applyingDisplays)return;
+        // Retain the request, not a stale screen list, while a dialog or
+        // drag owns the pointer. Re-read the desktop after interaction ends.
+        // The same timer is used by real windows and the display fixtures.
+        if(members.Any(n=>n.PanelBusy)){
+            SettleDisplays();
+            return;
         }
-        AlignWindow();
-        foreach(var screen in screens.Skip(1)){
-            var other=members.Skip(1).FirstOrDefault(m=>m.display?.DeviceName==screen.DeviceName);
-            if(other==null){
-                other=new Notch(test,false,this,screen);
-                if(screenCheck)other.Opacity=0;
-                members.Add(other);
-                other.Show();
+        var active=LiveScreens();
+        if(active.Length==0){if(force)SettleDisplays();return;}
+        ApplyDisplays(active);
+    }
+    void ApplyDisplays(Forms.Screen[] screens)
+    {
+        if(leader!=this||closing||snipping||applyingDisplays||screens.Length==0||
+           screens.Select(s=>s.DeviceName).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=screens.Length)return;
+        var signature=string.Join("|",screens.Select(s=>$"{s.DeviceName}:{s.Bounds}:{s.WorkingArea}"));
+        // A DPI-only switch and a relocated layered HWND do not change the
+        // device names or resolutions. Verify those even on a quiet desktop.
+        if(topology==signature&&screens.Length==members.Count&&
+           screens.All(s=>members.Any(n=>n.display?.DeviceName==s.DeviceName))){
+            foreach(var n in members){
+                // A reconnected display may reuse its previous name and bounds
+                // but have a different native monitor handle.
+                n.display=screens.First(s=>s.DeviceName==n.display!.DeviceName);
+                n.AlignWindow();
             }
-            other.display=screen;
-            other.AlignWindow();
+            return;
         }
-        RefreshRoute();
-        Each(n=>{n.Draw(false);n.Ui(n.AlignWindow);});
+        if(members.Any(n=>n.PanelBusy))return;
+        applyingDisplays=true;
+        try{
+            var prior=members.ToDictionary(n=>n,n=>n.DetailHere);
+            var spare=members.Skip(1).ToList();
+            display=screens[0];
+            foreach(var screen in screens.Skip(1)){
+                var other=spare.FirstOrDefault(m=>m.display?.DeviceName==screen.DeviceName)
+                    ??spare.FirstOrDefault(m=>!screens.Skip(1).Any(t=>t.DeviceName==m.display?.DeviceName));
+                if(other==null){
+                    other=new Notch(test,false,this,screen);
+                    if(screenCheck)other.Opacity=0;
+                    members.Add(other);
+                    other.Show();
+                }else{
+                    spare.Remove(other);
+                    other.display=screen;
+                }
+            }
+            foreach(var old in spare)old.Close();
+            topology=signature;
+            if(detailOwner?.closing==true)detailOwner=this;
+            Each(n=>n.AlignWindow());
+            RefreshRoute();
+            Each(n=>{
+                if(n.end.Width<=0)n.Draw(false);
+                else if(prior.TryGetValue(n,out var detailed)&&detailed!=n.DetailHere){
+                    n.ReleaseHold();n.StopContentFade();
+                    n.Draw(false,n.view!=View.History);
+                }
+                if(!test)n.PollDesktop();
+            });
+            UpdateEdgeWatch();
+            SyncMessagePause();
+        }finally{applyingDisplays=false;}
     }
     void AlignWindow()
     {
@@ -73,16 +161,15 @@ internal partial class Notch
         aligning=true;
         try{
             var bounds=display.Bounds;
-            // Move the HWND first. PerMonitorV2 scales the WPF visual tree. Read back the
-            // actual pixel width after WM_DPICHANGED to avoid double-scaling and rounding drift.
-            for(int pass=0;pass<2;pass++){
-                if(!GetWindowRect(handle,out var w))return;
-                int width=w.Right-w.Left;
-                if(width<=0)width=(int)Math.Round(Width*VisualTreeHelper.GetDpi(this).DpiScaleX);
-                int x=bounds.Left+(bounds.Width-width)/2;
-                if(w.Left==x&&w.Top==bounds.Top)break;
-                SetWindowPos(handle,test?-2:-1,x,bounds.Top,0,0,0x11);
+            // Never infer the intended bounds from the current HWND. A
+            // monitor switch may temporarily feed a stale size back to WPF.
+            // A move across screens delivers a new per-window DPI, so sample
+            // again after SetWindowPos and bound synchronous correction.
+            for(int pass=0;pass<3;pass++){
+                uint dpi=GetDpiForWindow(handle);
+                if(dpi==0||!ApplyViewport(bounds,display.WorkingArea,dpi))break;
             }
+            UpdateDisplayNote();
         }finally{aligning=false;}
     }
     bool Own(nint hwnd)

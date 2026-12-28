@@ -63,7 +63,11 @@ static partial class Integration
             return state;
         }
         object Group(int count,bool active)=>New("CaptureGroup",count,0,0,active);
-        void Privacy(bool mic,bool cam)=>Call(win,"SetPrivacy",New("PrivacyState",Group(4,mic),Group(2,cam)),true);
+        void Privacy(bool mic,bool cam,bool location=false){
+            var status=New("PrivacyState",Group(4,mic),Group(2,cam));
+            status.GetType().GetProperty("LocationActive",Access)!.SetValue(status,location);
+            Call(win,"SetPrivacy",status,true);
+        }
         win.Resources.MergedDictionaries.Clear();
         win.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/Island;component/Theme.xaml",UriKind.Relative)});
         Put("agent",Work());Put("media",Track());Put("mediaAt",Environment.TickCount64);
@@ -73,7 +77,7 @@ static partial class Integration
             win.UpdateLayout();
             var visual=new DrawingVisual();
             using(var dc=visual.RenderOpen()){
-                var read=new Rect((win.ActualWidth-width)*.5,0,width,height);
+                var read=new Rect((win.ActualWidth-width)*.5+(id=="liquid"?48:0),0,width,height);
                 dc.DrawRectangle(new VisualBrush((Visual)win.Content){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=read,
                     Stretch=Stretch.Fill},null,new Rect(0,0,width,height));
             }
@@ -113,7 +117,7 @@ static partial class Integration
         }
         await Clip("open",508,(205,Peek),(822,()=>Open("Home")),(1424,()=>Call(win,"SetHourlyHover",true)),
             (2220,()=>Call(win,"SetHourlyHover",false)),(2670,Close),(3320,()=>{}));
-        await Clip("liquid",296,(190,()=>Privacy(true,false)),(734,()=>Privacy(true,true)),(1410,Peek),
+        await Clip("liquid",296,(190,()=>Privacy(true,false)),(734,()=>Privacy(true,true,true)),(1410,Peek),
             (2180,Close),(2740,()=>Privacy(false,false)),(3310,()=>{}));
         Peek();Draw(false);
         await Clip("music",320,(218,()=>Wheel(-120)),(920,()=>Call(win,"Music",Track(true))),
@@ -127,6 +131,37 @@ static partial class Integration
             (1104,Close),(1610,Peek),(2150,Close),(2770,()=>{}));
         Pref("Floating",true);Put("media",null);Put("agent",Work("正在执行",90));Draw(false);
         await Clip("signal",240,(240,()=>Call(win,"Agent",Work())),(931,()=>Call(win,"ApplyCodex",Work("等待你操作"))),
-            (2020,()=>Call(win,"ApplyCodex",Work())),(2700,()=>Call(win,"Notify","Codex 任务完成","",4)),(6640,()=>{}));
+            (2020,()=>Call(win,"ApplyCodex",Work())),(2700,()=>Call(win,"Notify","Codex 任务完成","",4)),(7220,()=>{}));
+        var logic=Get(win,"logic");
+        Call(logic,"Clear");
+        Put("agent",New("CodexState",true,"本周剩余 76%","","暂无任务",Array.Empty<string>(),true));
+        Pref("StretchEnabled",true);Pref("WaterEnabled",true);
+        var both=Enum.ToObject(assembly.GetType("Island.BreakType")!,3);
+        void Intervals(int stand,int drink){
+            Pref("StretchMinutes",stand);Pref("WaterMinutes",drink);
+            Call(Get(win,"breaks"),"Reset",prefs,both,0L);
+            Draw();
+        }
+        void Alert(){
+            Call(logic,"Remind",both,Environment.TickCount64);
+            Call(win,"ShowNotices");
+        }
+        void ResetEvents(){Call(logic,"Clear");Call(win,"ShowNotices");}
+        Intervals(45,30);Close();Draw(false);
+        await Clip("habit",432,(224,Alert),(1051,ResetEvents),(1500,()=>Open("Wellness")),
+            (2060,()=>Intervals(50,35)),(2420,()=>Intervals(55,30)),(2800,Close),(3320,()=>{}));
+        var files=(List<string>)Get(win,"shelf").GetType().GetProperty("Files",Access)!.GetValue(Get(win,"shelf"))!;
+        var folder=Directory.CreateDirectory(Path.Combine(root,"samples")).FullName;
+        var sampleNames=new[]{"轴承座装配图","零件明细表","检验记录","装配说明","螺孔位置","复核清单"}
+            .Select(f=>Path.Combine(folder,f+".txt")).ToArray();
+        foreach(var name in sampleNames)if(!File.Exists(name))using(File.Open(name,FileMode.CreateNew)){}
+        void Receive(){Put("receivingDrop",true);Open("Shelf");}
+        void Land(){
+            files.AddRange(sampleNames);Put("receivingDrop",false);Draw();
+            Call(win,"FlyToShelf",new Point(win.ActualWidth*.5+138,69));
+        }
+        files.Clear();Close();Draw(false);
+        await Clip("parcel",452,(213,Receive),(980,Land),(1995,()=>Open("Home")),(2620,Close),(3100,()=>{}));
+        files.Clear();
     }
 }

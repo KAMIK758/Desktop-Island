@@ -25,7 +25,7 @@ internal partial class Notch
         if(!enter)fade.Completed+=(_,_)=>{
             if(wash.Opacity<=.001&&layer.Background==wash)layer.ClearValue(Border.BackgroundProperty);
         };
-        wash.BeginAnimation(Brush.OpacityProperty,fade);
+        BeginCue(wash,Brush.OpacityProperty,fade);
     }
     static void PressInk(object sender,MouseButtonEventArgs e)=>
         SetButtonTone(sender,e.LeftButton==MouseButtonState.Pressed);
@@ -33,6 +33,6 @@ internal partial class Notch
     static void SetButtonTone(object sender,bool pressed){
         if(sender is not Button b||VisualTreeHelper.GetChildrenCount(b)==0||!b.IsEnabled||b.Tag is "LiveChatNotice"||!Animate||
            b.Template?.FindName("box",b) is not Border body)return;
-        body.BeginAnimation(OpacityProperty,Travel(body.Opacity,pressed?.76:1,pressed?77:139,Float));
+        BeginCue(body,OpacityProperty,Travel(body.Opacity,pressed?.76:1,pressed?77:139,Float));
     }
 }

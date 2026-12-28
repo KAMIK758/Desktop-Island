@@ -18,7 +18,7 @@ internal partial class Notch
         target.BorderBrush=B("#346D61");target.BorderThickness=new(1);
         if(Animate){
             Arrival(icon,-7,235,.54,15);
-            target.BeginAnimation(OpacityProperty,Travel(.26,1,158,Float));
+            BeginCue(target,OpacityProperty,Travel(.26,1,158,Float));
         }
         return target;
     }
@@ -34,6 +34,11 @@ internal partial class Notch
             if(token!=flightToken||closing||!opened||view!=View.Shelf||shelfBadge is not {} badge||
                 !badge.IsLoaded||!page.IsAncestorOf(badge))return;
             Point endPoint=badge.TranslatePoint(new Point(badge.ActualWidth*.5,badge.ActualHeight*.5),frame);
+            // The badge sits on a rail still following the moving bottom.
+            // Solve for its resting centre in the same local coordinates.
+            // On a tall incoming list the rail can travel over 130 DIPs.
+            if(footer!=null&&navigationRail?.RenderTransform==footer&&navigationRail.IsAncestorOf(badge))
+                endPoint.Offset(0,-footer.Y);
             var mark=Disc("\uE8A5",Mint,Selection,31);
             var scale=new ScaleTransform();
             var offset=new TranslateTransform(endPoint.X-15.5,endPoint.Y-15.5);
@@ -54,7 +59,7 @@ internal partial class Notch
             var run=new PathFigure{StartPoint=a,Segments={new QuadraticBezierSegment(handle,b,true)}};
             var line=new PathGeometry([run]);line.Freeze();
             void Flight(DependencyProperty dp,PathAnimationSource axis)=>
-                offset.BeginAnimation(dp,new DoubleAnimationUsingPath{
+                BeginCue(offset,dp,new DoubleAnimationUsingPath{
                     PathGeometry=line,Source=axis,Duration=TimeSpan.FromMilliseconds(duration),
                     AccelerationRatio=.34,DecelerationRatio=.43,FillBehavior=FillBehavior.Stop});
             Flight(TranslateTransform.XProperty,PathAnimationSource.X);
@@ -64,10 +69,10 @@ internal partial class Notch
             tuck.KeyFrames.Add(new DiscreteDoubleKeyFrame(.87,TimeSpan.Zero));
             tuck.KeyFrames.Add(new SplineDoubleKeyFrame(1.035,AtMs(71),Float));
             tuck.KeyFrames.Add(new SplineDoubleKeyFrame(.27,AtMs(duration),Curve(.4,0,.42,1)));
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty,tuck);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty,tuck);
+            BeginCue(scale,ScaleTransform.ScaleXProperty,tuck);
+            BeginCue(scale,ScaleTransform.ScaleYProperty,tuck);
             mark.Opacity=0;
-            mark.BeginAnimation(OpacityProperty,Travel(1,0,91,Dissolve,0,duration-80));
+            BeginCue(mark,OpacityProperty,Travel(1,0,91,Dissolve,0,duration-80));
             var bounce=new ScaleTransform();
             badge.RenderTransformOrigin=new(.5,.5);badge.RenderTransform=bounce;
             var lift=new DoubleAnimationUsingKeyFrames{BeginTime=TimeSpan.FromMilliseconds(duration-52),

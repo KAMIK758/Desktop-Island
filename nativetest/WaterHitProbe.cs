@@ -37,11 +37,21 @@ static partial class Integration
             n.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/Island;component/Theme.xaml",UriKind.Relative)});
             var handle=(nint)Get(n,"handle");
             bool Owns(Point p){
-                var px=n.PointToScreen(p);
+                // The droplets live in the viewport's coordinate system, not
+                // the outer HWND when a narrow monitor reduces the surface.
+                var px=((FrameworkElement)water).PointToScreen(p);
                 return WindowFromPoint(new System.Drawing.Point((int)Math.Round(px.X),(int)Math.Round(px.Y)))==handle;
             }
             try{
+                foreach(bool constrained in new[]{false,true})
                 foreach(bool floating in new[]{true,false}){
+                    if(constrained){
+                        var actual=screen.Bounds;
+                        int width=(int)Math.Round(526*dpi/96d);
+                        var region=new System.Drawing.Rectangle(actual.Left+(actual.Width-width)/2,actual.Top,width,actual.Height);
+                        Call(n,"ApplyViewport",region,region,(uint)dpi);
+                        await Task.Delay(68);
+                    }
                     prefs.GetType().GetProperty("Floating")!.SetValue(prefs,floating);
                     n.GetType().GetField("peek",Access)!.SetValue(n,true);
                     Call(n,"Draw",false,false);n.UpdateLayout();
@@ -49,7 +59,7 @@ static partial class Integration
                     SetWindowPos(handle,-1,0,0,0,0,0x13);
                     await Task.Delay(135);
                     var a=Region(water,"Near");var b=Region(water,"Far");
-                    var id=$"Windows native {dpi} capsule={floating} ";
+                    var id=$"Windows native {dpi} capsule={floating} constrained={constrained} ";
                     Yes(!a.IsEmpty&&!b.IsEmpty&&Owns(Middle(a))&&Owns(Middle(b)),id+"both controls reachable");
                     Yes(Owns(Middle(a)+new Vector(0,16))&&Owns(Middle(b)+new Vector(16,0)),id+"outer padding clickable");
                     Yes(Owns(new Point(a.Left-4,Middle(a).Y))&&Owns(new Point((a.Right+b.Left)*.5,Middle(a).Y)),id+"hover bridge in both gaps");
@@ -69,7 +79,7 @@ static partial class Integration
                     Yes(!Owns(Middle(c))&&!Owns(new Point(b.Right+5,Middle(b).Y)),id+"no stale window hit after departure");
                     n.Opacity=0;
                 }
-            }finally{n.Opacity=0;n.Topmost=false;}
+            }finally{n.Opacity=0;n.Topmost=false;Call(n,"AlignWindow");}
         }
     }
 }

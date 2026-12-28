@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -105,23 +106,37 @@ internal partial class Notch
         double progress=1;
         public double Progress {get=>(double)GetValue(ProgressProperty);set=>SetValue(ProgressProperty,value);}
         public static readonly DependencyProperty ProgressProperty=DependencyProperty.Register(
-            "Progress",typeof(double),typeof(WaterDrops),new PropertyMetadata(1d,(d,e)=>((WaterDrops)d).MoveTo((double)e.NewValue)));
+            "Progress",typeof(double),typeof(WaterDrops),new PropertyMetadata(1d,(d,e)=>((WaterDrops)d).Advance((double)e.NewValue)));
         static DependencyProperty InkProperty(string name)=>DependencyProperty.Register(
             name,typeof(double),typeof(WaterDrops),new PropertyMetadata(0d,(d,e)=>((WaterDrops)d).QueuePaint()));
         static readonly DependencyProperty MicHover=InkProperty("MicHover"),CamHover=InkProperty("CamHover"),
             MicBlock=InkProperty("MicBlock"),CamBlock=InkProperty("CamBlock"),
             MicUse=InkProperty("MicUse"),CamUse=InkProperty("CamUse");
 
+        // Keep the current ink until WPF supplies the first clock tick.
+        // An interrupted hover, press or release can share the same frame
+        // with a change in device state. Only the latest target may settle.
         void Tint(DependencyProperty key,double value,int ms,bool animate){
             double current=(double)GetValue(key);
             if(animate&&Math.Abs(value-current)>.001){
                 SetValue(key,value);
                 bool hover=key==MicHover||key==CamHover;
                 double lift=hover&&current<-.05&&value>=0?(value-current)*.087:0;
-                BeginAnimation(key,Travel(current,value,ms,hover?Float:Dissolve,lift));
+                BeginCue(this,key,Travel(current,value,ms,hover?Float:Dissolve,lift));
             }else{
-                BeginAnimation(key,null);SetValue(key,value);
+                SetValue(key,value);BeginAnimation(key,null);
             }
+        }
+        // The small wait arc uses a retained transform only. It should not
+        // rebuild all the water geometry or leave a frame callback running.
+        readonly RotateTransform waitingTurn=new(0,17,17);
+        bool spinWanted,spinning;
+        void SyncTurn(){
+            bool active=spinWanted&&!stopped&&shown>.005&&height>1;
+            if(spinning==active)return;
+            spinning=active;
+            waitingTurn.BeginAnimation(RotateTransform.AngleProperty,!active?null:
+                new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(964)){RepeatBehavior=RepeatBehavior.Forever});
         }
         void Feedback(bool camera,double tone,int ms){
             if(stopped)return;
@@ -133,6 +148,9 @@ internal partial class Notch
                 (state.Input.Active?Mode.Mic:0)|(state.Camera.Active?Mode.Camera:0);
             if((normal||peek)&&state.LocationActive)next|=Mode.Location;
             bool preview=Previewing(next);
+            spinWanted=animate&&((micBusy&&(next&Mode.Mic)!=0&&!state.Input.Off)
+                              ||(camBusy&&(next&Mode.Camera)!=0&&!state.Camera.Off));
+            SyncTurn();
             if(state!=status||inputBusy!=micBusy||cameraBusy!=camBusy||next!=mode||!animate){
                 var old=status;
                 status=state;inputBusy=micBusy;cameraBusy=camBusy;
@@ -169,19 +187,36 @@ internal partial class Notch
                 };
                 axes[i]=new SpringAxis(live[i],dest[i],ms,turn,bump,axes[i].Speed(progress));
             }
+            const double lead=4.4;
+            cadence.Reset(ms,lead);
+            stamp=0;firstPaint=true;
             BeginAnimation(ProgressProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){
-                BeginTime=TimeSpan.FromMilliseconds(-3),FillBehavior=FillBehavior.Stop},
+                BeginTime=TimeSpan.FromMilliseconds(-lead),FillBehavior=FillBehavior.Stop},
                 HandoffBehavior.SnapshotAndReplace);
             MoveTo(0);
         }
+        // The shell and the droplets incur the same cold-layout cost. Use
+        // the same bounded phase recovery on both, while allowing an
+        // occupancy-only change to run without a shell clock.
+        FrameTiming cadence;
+        long stamp;
+        bool firstPaint;
+        void Advance(double phase){
+            long now=Stopwatch.GetTimestamp();
+            double elapsed=stamp==0?0:(now-stamp)*1000d/Stopwatch.Frequency;
+            stamp=now;
+            MoveTo(cadence.Read(phase,elapsed));
+        }
         void MoveTo(double t){
             progress=t;
+            if(t>=1)firstPaint=false;
             var end=poses[(int)mode];
             for(int i=0;i<live.Length;i++)live[i]=t>=1?end[i]:axes[i].At(t);
             if(t<=0||t>=1)PaintNow();else QueuePaint();
         }
         internal void Follow(double x,double y,double h,double opacity){
             edge=x;top=y;height=h;shown=opacity;
+            if(spinWanted)SyncTurn();
             if(mode==Mode.Empty&&progress==1&&Near.IsEmpty)return;
             if(progress<1)QueuePaint();else PaintNow();
         }
@@ -200,6 +235,7 @@ internal partial class Notch
         void PaintFrame(object? sender,EventArgs args){
             if(!dirty||!IsLoaded||stopped){DetachPaint();return;}
             dirty=false;Paint();
+            if(firstPaint&&stamp!=0){firstPaint=false;stamp=Stopwatch.GetTimestamp();}
         }
         void DetachPaint(){
             if(queued){CompositionTarget.Rendering-=PaintFrame;queued=false;}
@@ -223,6 +259,7 @@ internal partial class Notch
         }
         internal void Stop(){
             stopped=true;
+            SyncTurn();
             DetachPaint();
             foreach(var key in new[]{ProgressProperty,MicHover,CamHover,MicUse,CamUse,MicBlock,CamBlock})BeginAnimation(key,null);
             Request=null;

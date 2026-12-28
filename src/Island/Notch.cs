@@ -59,12 +59,14 @@ internal partial class Notch
             members.Add(this);
         }
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("Theme.xaml",UriKind.Relative)});
-        Title="灵动岛";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+        Title="灵动岛";
+        System.Windows.Automation.AutomationProperties.SetName(this,Title);
+        WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
         // Symmetric transparent gutters leave the island on the monitor centerline.
         // The widest preview is 392 DIPs. Its right edge, the waterfall
         // shoulder and the third (passive) drop need 196 + 4 + 144 DIPs,
         // plus room for the split spring and fractional DPI rounding.
-        Width=BodyLimit+2*124;Height=576;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
+        Width=HostWidth;Height=HostHeight;Top=0;Left=(SystemParameters.PrimaryScreenWidth-Width)/2;
         ShowInTaskbar=false;ShowActivated=false;AllowsTransparency=true;
         Background=Brushes.Transparent;Topmost=!test;FontFamily=uiFamily;FontSize=13;Foreground=White;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
@@ -100,9 +102,10 @@ internal partial class Notch
         shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
         bool reuse=alertsOnly&&prev==shape&&(shape==Shape.Peek||shape==Shape.Panel&&view!=View.History);
         if(!reuse){
+            RememberPanelViewport();
             CaptureNavigation(prev,motion);
             EndTrackChange();
-            ClearDropFlight();shelfBadge=null;
+            ClearDropFlight();shelfBadge=displayNote=null;
             PrepareNumbers(prev,motion);
             CapturePlayback(motion&&prev==shape);
             summaryPending=false;
@@ -114,22 +117,26 @@ internal partial class Notch
         content.Margin=new Thickness(0,pad,0,pad);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
         pendingMask=PendingMask;
-        if(!reuse)ResetHourlyView();
+        if(!reuse){
+            ResetHourlyView();
+            // Release the disconnected visual tree on departure, even if
+            // the next state is fullscreen. Keep only numeric scroll state.
+            RememberFavorites();
+            receiveText=watchText=quietLabel=untilLabel=stretchClock=waterClock=null;
+            StopBreathing();
+            favoriteCells=null;
+            musicQuotaText=null;musicLogo=taskMark=null;artistSlot=null;durationText=null;
+            songParts.Clear();clocks.Clear();
+            ReleaseSeek();
+            progressFill=null;positionText=null;timeText=null;taskRows=null;
+        }
         if(shape==Shape.Hidden){
-            songParts.Clear();
             // Keep the existing compact content while it recedes, without retaining alerts.
             notices.Child=null;
             if(prev is not (Shape.Hidden or Shape.Compact or Shape.Peek))page.Child=null;
             Resize(70,5,motion,requested);return;
         }
         if(!reuse){
-            StopBreathing();
-            favoriteCells=null;
-            musicQuotaText=null;musicLogo=taskMark=null;artistSlot=null;durationText=null;
-            songParts.Clear();
-            clocks.Clear();
-            ReleaseSeek();
-            progressFill=null;positionText=null;timeText=null;taskRows=null;
             page.Child=shape switch {
                 Shape.Panel=>Panel(),Shape.Peek=>Preview(),Shape.Compact=>Compact(),_=>null
             };
@@ -146,18 +153,34 @@ internal partial class Notch
         if(above!=(content.Children[0]==notices)){
             content.Children.Remove(notices);content.Children.Insert(above?0:1,notices);
         }
+        MeasureIsland(motion,prev==shape||prev is Shape.Peek or Shape.Alerts&&shape is Shape.Peek or Shape.Alerts,requested,false);
+    }
+    void MeasureIsland(bool motion,bool sameSurface,long requested,bool layoutOnly){
+        double pad=content.Margin.Top;
         var free=new Size(double.PositiveInfinity,double.PositiveInfinity);
         bool show=logic.Alerts&&!logic.Quiet&&shape is Shape.Alerts or Shape.Panel or Shape.Peek;
         var crowded=show&&logic.Message!=null;
         if(taskRows!=null)taskRows.MaxHeight=crowded?78:126;
-        FitHourlyView(show);
         page.Child?.Measure(free);
+        double budget=capacity-20-pad*2;
+        FitPanel(budget-(show?48:0),free);
+        // A monitor reflow or incoming notice can shorten the viewport
+        // while the user is already reading a forecast.
+        if(hourlyOpen&&forecast is {} strip)QueueForecastFit(strip);
         var main=page.Child?.DesiredSize??default;
-        RenderNotices(show,Math.Max(48,Height-20-main.Height-pad*2),prev==shape||prev is Shape.Peek or Shape.Alerts&&shape is Shape.Peek or Shape.Alerts,motion);
+        double noticeHeight=Math.Max(48,budget-main.Height);
+        if(!layoutOnly)RenderNotices(show,noticeHeight,sameSurface,motion);
+        else if(notices.Child is ScrollViewer list)list.MaxHeight=noticeHeight;
         notices.Child?.Measure(free);
         var extra=notices.Child?.DesiredSize??default;
         var size=new Size(Math.Max(main.Width,extra.Width),main.Height+extra.Height);
-        Resize(Math.Max(size.Width,shape==Shape.Compact?124:0),size.Height+pad*2,motion,requested);
+        double w=Math.Max(size.Width,shape==Shape.Compact?124:0),h=size.Height+pad*2;
+        if(layoutOnly&&Math.Ceiling(w)+2*Shoulder==end.Width&&Math.Ceiling(h)==end.Height)return;
+        // A work-area change can shorten a panel mid-flight. Keep following
+        // the current position and velocity without replaying the page.
+        bool retarget=layoutOnly&&sampledPhase<1&&start!=end;
+        PlaceFooter((sameSurface&&motion)||retarget,main.Height,extra.Height,Math.Ceiling(h));
+        Resize(w,h,motion||retarget,requested);
     }
     void Open(View which)
     {
@@ -270,9 +293,9 @@ internal partial class Notch
     void UpdateProgress()
     {
         if(progressFill==null||media==null||media.Duration.TotalSeconds<=0)return;
-        double seconds=Math.Clamp(media.Position.TotalSeconds+(media.Playing?(Now-mediaAt)/1000d:0),0,media.Duration.TotalSeconds);
+        double seconds=Math.Clamp(media.Position.TotalSeconds+(media.Playing?Math.Max(0,Now-mediaAt)*media.Speed/1000d:0),0,media.Duration.TotalSeconds);
         if(scrubbing&&!seekAway)seconds=scrubFraction*media.Duration.TotalSeconds;
-        PositionRail(seconds,media.Duration.TotalSeconds,media.Playing);
+        PositionRail(seconds,media.Duration.TotalSeconds,media.Playing,media.Speed);
         if(positionText!=null){
             var value=Format(TimeSpan.FromSeconds(seconds));
             if(value!=positionText.Text)positionText.Text=value;
@@ -360,7 +383,7 @@ internal partial class Notch
         // Reserve a consistent title lane so the quota and shortcuts don't
         // move between a short title and a long one.
         if(ShowMusicQuota)summary.Width=Math.Min(278,summary.MaxWidth);
-        return Row(SongPart(Part.Cover,Cover(media,23)),Space(11),summary);
+        return Row(Cover(media,23),Space(11),summary);
     }
     void UpdateMusicQuota(){
         if(ShowMusicQuota!=(musicQuotaText!=null)){Draw();return;}
@@ -384,7 +407,7 @@ internal partial class Notch
             var task=ShowGreeting?leader.greeting:(agent.NeedsInput?"等你操作 · ":"")+TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
             // Give the selected period its natural width. Only the task title
             // may ellipsize, even with two unread app buttons beside the quota.
-            FrameworkElement taskLabel=RefreshInk(Text(task,13,White,true,170),"task");
+            FrameworkElement taskLabel=SharedPart(Part.Headline,RefreshInk(Text(task,13,White,true,170),"task"));
             if(agent.Working&&agent.Activities.FirstOrDefault()?.Started is {} start){
                 var clock=ClockLabel(now=>DurationLabel(start,now,true),11.5,Grey,true);
                 clock.MinWidth=(DateTimeOffset.Now-start).TotalHours>=1?55:33;
@@ -392,12 +415,13 @@ internal partial class Notch
                 taskLabel=Split(taskLabel,MarginOf(clock,6));
                 taskLabel.MaxWidth=170;
             }
-            var summary=Split(taskLabel,Row(CompactDivider(),Number(QuotaText(true),"quota")));
+            var summary=Split(taskLabel,Row(CompactDivider(),SharedPart(Part.Allowance,Number(QuotaText(true),"quota"))));
             summary.MaxWidth=BodyLimit-2*Shoulder-32-25-CompactExtras-6;
-            row=Row(ChatGptIcon(),Space(9),summary);
+            row=Row(SharedPart(Part.Badge,ChatGptIcon()),Space(9),summary);
         }else{
-            row=Row(RefreshInk(Text(leader.greeting,13,White,true),"greeting"),CompactDivider(),WeatherArt(Current,23),Space(9),RefreshInk(Text(WeatherLabel,13.5,White,true),"sky"));
-            if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Temperature(w,14));}
+            row=Row(RefreshInk(Text(leader.greeting,13,White,true),"greeting"),CompactDivider(),
+                SharedPart(Part.Sky,WeatherArt(Current,23)),Space(9),SharedPart(Part.Conditions,RefreshInk(Text(WeatherLabel,13.5,White,true),"sky")));
+            if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(SharedPart(Part.Degrees,Temperature(w,14)));}
         }
         if(shelf.Files.Count>0)row.Children.Add(MarginOf(ShelfShortcut,8));
         if(logic.Quiet)row.Children.Add(MarginOf(Icon("\uE708",12,Grey),10));
@@ -409,10 +433,11 @@ internal partial class Notch
         var sub=agent.Titles.Length>0?$"Codex  ·  {agent.Titles.Length} 项  ·  {agent.Status}":"Codex";
         var title=RefreshInk(Text(TaskLabel,14,White,true),"task");
         if(opened)title.ToolTip=TaskLabel;
-        var lines=Stack(title,Space(0,3),TaskCaption(sub));
+        var lines=Stack(SharedPart(Part.Headline,title),Space(0,3),TaskCaption(sub));
         lines.VerticalAlignment=VerticalAlignment.Center;
         var left=Split(MarginOf(lines,0,0,10),OverviewQuota());
-        return Split(MarginOf(ChatGptIcon(),0,0,10),left,fitStart:true);
+        var status=Split(MarginOf(SharedPart(Part.Badge,ChatGptIcon()),0,0,10),left,fitStart:true);
+        return mode==Mode.Music?SharedPart(Part.Codex,status):status;
     }
     FrameworkElement NoticeList()
     {

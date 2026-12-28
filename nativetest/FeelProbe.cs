@@ -142,12 +142,25 @@ static partial class Integration
             Check(!moving||Bars().All(b=>b.RenderTransform is ScaleTransform t&&t.HasAnimatedProperties),
                 "All bars resume on the shared clock");
             Call(win,"Collapse");Draw();
-            Call(main,"Notify","示例提醒","",3);win.UpdateLayout();await Task.Delay(37);
+            Call(main,"Notify","倒计时结束","",3);win.UpdateLayout();await Task.Delay(37);
             var notices=(Border)Get(win,"notices");
-            Check(!moving||notices.Opacity>.2&&notices.Opacity<.999,"New notice eases into place");
+            // The host stays legible while the incoming row fades. Inspect the
+            // visible title and its ancestors, including the original host.
+            double EntryAlpha(){
+                var title=Nodes(notices).OfType<TextBlock>().Single(t=>t.Text=="倒计时结束");
+                double alpha=1;
+                for(DependencyObject? p=title;p!=null;p=VisualTreeHelper.GetParent(p)){
+                    if(p is UIElement element)alpha*=element.Opacity;
+                    if(p==notices)return alpha;
+                }
+                throw new InvalidOperationException("Detached notice title");
+            }
+            var entry=EntryAlpha();
+            Log($"ENTRY host={notices.Opacity:F3} title={entry:F3}");
+            Check(!moving||entry>.2&&entry<.999,"New notice eases into place");
             Check(notices.RenderTransform.Value.IsIdentity,"Card hit region never moves");
             await Task.Delay(245);
-            Check(notices.Opacity==1,"Notice fully readable after short entry");
+            Check(notices.Opacity==1&&EntryAlpha()==1,"Notice fully readable after short entry");
             Call(Get(win,"logic"),"Clear");Draw();
             Check(((FrameworkElement)Get(win,"Glass")).Effect==null,"No full floating window blur pass");
             Set("peek",true);Draw(true);await Task.Delay(50);

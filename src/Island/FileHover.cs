@@ -45,7 +45,7 @@ internal partial class Notch
         foreach(var n in members)n.RefreshDropBridge();
     }
     bool InDropGap(Point p)=>dropBridge.Visibility==Visibility.Visible&&MayBridgeDrop&&
-        p.Y>=0&&p.Y<CapsuleGap&&Math.Abs(p.X-ActualWidth/2)<dropBridge.Width/2;
+        InBridge(p,dropBridge.Width);
     bool PointerOnPanel()=>PointerOnPanel(Forms.Cursor.Position);
     bool PointerOnPanel(System.Drawing.Point p){
         var local=PointFromScreen(new Point(p.X,p.Y));

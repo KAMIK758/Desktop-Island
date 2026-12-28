@@ -207,7 +207,7 @@ internal partial class Notch
                 if(art.RenderTransform is TransformGroup group&&group.Children[0] is ScaleTransform scale)
                     ScaleCue(scale,.79,1,.051,226);
                 else MarkArrival(art);
-                art.BeginAnimation(OpacityProperty,Travel(.4,1,145,Dissolve));
+                BeginCue(art,OpacityProperty,Travel(.4,1,145,Dissolve));
             }
         }
         return row;

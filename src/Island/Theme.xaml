@@ -13,7 +13,7 @@
         <Border Background="{TemplateBinding Background}" CornerRadius="10" x:Name="box">
           <Grid>
             <Border x:Name="over" CornerRadius="10" BorderThickness="1"/>
-            <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Margin="{TemplateBinding Padding}"/>
+            <ContentPresenter x:Name="glyphs" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Margin="{TemplateBinding Padding}"/>
           </Grid>
         </Border>
         <ControlTemplate.Triggers>
@@ -35,12 +35,25 @@
     <Ellipse Fill="Transparent"/>
   </ControlTemplate>
   <Style TargetType="{x:Type ScrollBar}">
-    <Setter Property="Width" Value="6"/>
+    <!-- Override the system minimum width for this custom track.
+         Keep a wider transparent grip around the four-unit thumb. -->
+    <Setter Property="Width" Value="8"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MaxWidth" Value="8"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="ScrollBar">
         <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
           <Track.DecreaseRepeatButton><RepeatButton Opacity="0" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
-          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#505057" CornerRadius="3" Margin="1,0"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+          <Track.Thumb>
+            <Thumb><Thumb.Template>
+              <ControlTemplate TargetType="Thumb">
+                <Grid Background="Transparent">
+                  <Border x:Name="grip" Background="#505057" CornerRadius="2" Margin="2,0"
+                          RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
+                </Grid>
+              </ControlTemplate>
+            </Thumb.Template></Thumb>
+          </Track.Thumb>
           <Track.IncreaseRepeatButton><RepeatButton Opacity="0" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
         </Track>
       </ControlTemplate>
