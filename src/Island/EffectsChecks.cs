@@ -9,6 +9,8 @@ internal partial class Notch
         void Redraw()=>Each(n=>{n.Draw(false);n.UpdateLayout();});
         bool Every(Func<Notch,bool> test)=>members.All(test);
         bool ColorIs(LightKind k)=>Every(n=>n.glint.Kind==k);
+        Assert(edgeWatch.Interval.TotalMilliseconds==25&&tick.Interval.TotalMilliseconds==400&&hover.Interval.TotalMilliseconds==100,
+            "Fixed 25 ms edge, 400 ms maintenance and 100 ms hover");
         var idle=work with{Status="暂无任务",Titles=[]};
         var waiting=work with{Status=CodexState.InputStatus};
         logic.Clear();prefs.Floating=true;
@@ -17,9 +19,10 @@ internal partial class Notch
         await Task.Delay(130);
         Assert(ColorIs(LightKind.Codex)&&Every(n=>(n.breathingLogo?.HasAnimatedProperties==true)==Animate),"Work enables breathing on visible icons");
         if(Animate){
-            var alpha=breathingLogo!.Opacity;
-            await Task.Delay(530);
-            Assert(Math.Abs(breathingLogo!.Opacity-alpha)>.03&&breathingLogo.Opacity>=.67,"Breathing cycle varies gently");
+            var values=new List<double>();
+            for(int n=0;n<9;n++){values.Add(breathingLogo!.Opacity);await Task.Delay(96);}
+            Assert(values.Max()-values.Min()>.025&&values.Min()>=.67&&values.Max()<=1,"Breathing cycle varies gently");
+            Assert(Every(n=>Math.Abs(n.breathingLogo!.Opacity-breathingLogo!.Opacity)<.035),"Both screens breathe in phase");
         }
         ApplyCodex(waiting);Redraw();
         Assert(ColorIs(LightKind.Waiting)&&logic.Status?.Title==WaitTitle&&Every(n=>n.breathingLogo==null),"Input request switches to orange and stops breathing");
@@ -77,11 +80,31 @@ internal partial class Notch
             Each(n=>n.Music(null));Redraw();
             bool over=false;
             Open(View.Home);
-            for(int i=0;i<24;i++){await Task.Delay(14);over|=currentOutline.Height>end.Height+.05;}
+            var samples=Enumerable.Range(0,201).Select(i=>SampleOutline(i/200d)).ToArray();
+            Assert(samples.First()==start&&samples.Last()==end&&samples.All(x=>x.Round>=0&&x.Round<=1&&x.Visible==1),
+                "Panel keeps a bounded outline and accurate endpoints");
+            var apex=samples.Max(x=>x.Height);
+            Assert(apex>end.Height&&apex<=end.Height+8.01&&samples.Count(x=>x.Height==apex)==1,"No clipped plateau on the spring");
+            Assert(horizontal.Speed(0)==0&&vertical.Speed(0)==0&&vertical.Speed(1)==0,"Resting spring starts and ends with zero speed");
+            for(int i=0;i<30;i++){await Task.Delay(14);over|=currentOutline.Height>end.Height+.05;}
             Assert(over&&currentOutline==end,"Small overshoot settles to exact home size");
             bool under=false;Collapse();
-            for(int i=0;i<22;i++){await Task.Delay(14);under|=currentOutline.Height<end.Height-.05;}
+            for(int i=0;i<26;i++){await Task.Delay(14);under|=currentOutline.Height<end.Height-.05;}
             Assert(under&&currentOutline==end,"Collapse rebounds and settles");
+            Open(View.Home);
+            await Task.Delay(67);
+            var reversing=currentOutline;
+            var speed=vertical.Speed(sampledPhase);
+            Collapse();
+            Assert(start==reversing&&currentOutline==reversing&&speed>0&&vertical.Speed(0)>0,"Reversal inherits position and outward momentum");
+            await Task.Delay(64);
+            reversing=currentOutline;
+            Open(View.Home);
+            Assert(start==reversing&&currentOutline==reversing&&vertical.Speed(0)<0,"Second reversal continues the inward tangent");
+            await Task.Delay(410);
+            Assert(currentOutline==end&&page.Opacity==1&&pageOffset.Y==0&&outgoing.Child==null&&rimScale.ScaleX==1&&rimScale.ScaleY==1,
+                "Rapid reversal restores crisp text and a neutral rim");
+            Collapse();Redraw();
         }
         ApplyCodex(idle);Redraw();
         Assert(Every(n=>!n.glint.Moving&&n.breathingLogo==null&&n.outgoing.Child==null&&!n.page.HasAnimatedProperties),"Idle has no breathing, crossfade, or sweep");

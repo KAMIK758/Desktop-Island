@@ -68,22 +68,33 @@ internal partial class Notch
         try{
             InstallHourlyFixture();
             peek=true;Redraw();
-            Check(Has("降水概率")&&Has("10%")&&Has("75%")&&Has("阵雨")&&Has("18°C"),"standalone weather preview");
+            SetHourlyHover(true);Redraw();
+            Check(!Has("降水概率")&&!hourlyOpen&&Has("18°C")&&!Has(prefs.Place!.Label),"weather-only preview stays compact");
             Open(View.Home);Redraw();
-            Check(Has("降水概率")&&Has("75%"),"weather panel");
+            Check(!Has("降水概率")&&!hourlyOpen&&hourlyHost!=null,"weather home waits for hover");
+            SetHourlyHover(true);Redraw();
+            Check(Has("降水概率")&&Has("10%")&&Has("75%")&&Has("阵雨")&&Has("18°C"),"standalone weather panel hover");
             Collapse();Agent(sample);peek=true;Redraw();
             Check(!Has("降水概率")&&hourlyHost!=null,"combined preview compact before weather hover");
             Check(HitsHourly(170,12),"weather row includes its empty center");
             SetHourlyHover(true);Redraw();
-            Check(Has("降水概率")&&Has("75%")&&Has(sample.Titles[0])&&Has(sample.Quota),"hover forecast alongside task and quota");
+            Check(!Has("降水概率")&&Has("18°C")&&!hourlyOpen&&!Has(prefs.Place!.Label),"Codex preview ignores delayed hover");
+            Open(View.Home);Redraw();
+            Check(!hourlyOpen&&!Has("75%")&&Has(prefs.Place!.Label),"panel restores city but not a preview timer");
+            SetHourlyHover(true);Redraw();
+            Check(Has("降水概率")&&Has("75%")&&Has(sample.Titles[0])&&Has(sample.Quota),"panel forecast alongside task and quota");
             Check(Enumerable.Range(1,(int)hourlyHost!.ActualHeight-3).All(y=>HitsHourly(173,y))&&
                 Enumerable.Range(0,4).All(i=>HitsHourly(40+i*84,hourlyHost.ActualHeight-12)),
                 "continuous hit surface from summary through all four columns");
             SetHourlyHover(false);Redraw();Check(!Has("降水概率"),"mouse leave collapses forecast");
-            Music(song);Redraw();SetHourlyHover(true);Redraw();
-            Check(Has(song.Title)&&Has("75%")&&Has(sample.Titles[0]),"music and Codex coexist with forecast");
+            Collapse();peek=true;Music(song);Redraw();SetHourlyHover(true);Redraw();
+            Check(Has(song.Title)&&!Has("75%")&&Has(sample.Titles[0])&&Has("18°C"),"music preview keeps current conditions without forecast");
             Open(View.Home);Redraw();SetHourlyHover(true);Redraw();
             Check(Has(song.Title)&&Has("45%"),"music panel");
+            Go(View.Tools);Redraw();Go(View.Player);Redraw();
+            Check(!hourlyOpen&&!Has("75%"),"switching tabs clears forecast");
+            SetHourlyHover(true);Redraw();Check(Has("75%"),"player forecast after hover");
+            Go(View.Home);Redraw();
             Music(song with {Playing=false});Agent(sample with{Titles=Enumerable.Repeat("示例任务",12).ToArray(),
                 QuotaDetail=string.Join("\n",Enumerable.Repeat("额度详情",8))});
             Redraw();SetHourlyHover(true);Redraw();

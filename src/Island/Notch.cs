@@ -199,20 +199,11 @@ internal partial class Notch
             if(!test)n.PollDesktop();else _=n.Detect();
             if(n.timeText!=null)n.timeText.Text=timer.Display(DateTimeOffset.Now);
             if(n.opened&&n.view==View.Messages)n.RefreshMessageStatus();
-            if(n.media?.Playing==true&&n.shape!=Shape.Hidden)n.UpdateProgress();
+            n.UpdateProgress();
             n.TickHourlyView();
         });
-        UpdateMaintenanceRate();
         if(prefs.Place!=null&&DateTimeOffset.Now>=nextRefresh&&!weatherBusy)_=RefreshWeather();
         if(prefs.Cached!=null&&Current==null){prefs.Cached=null;Save();WeatherChanged();}
-    }
-    void UpdateMaintenanceRate(){
-        if(leader!=this||!tick.IsEnabled)return;
-        // Foreground, maximize and minimize events remain push-driven.
-        bool fast=timer.End.HasValue||PreviewingLight||logic.Alerts||
-            members.Any(n=>n.opened||n.peek||n.moving||n.dragging||n.receivingDrop);
-        var interval=TimeSpan.FromMilliseconds(fast?400:1250);
-        if(tick.Interval!=interval)tick.Interval=interval;
     }
     void UpdateProgress()
     {

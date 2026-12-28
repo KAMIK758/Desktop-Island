@@ -100,6 +100,7 @@ internal partial class Notch : Window
     void StopHost()
     {
         closing=true;
+        hourlyDelay?.Stop();
         edgeWatch.Stop();
         StopContentFade();
         StopBreathing();

@@ -216,6 +216,7 @@ static partial class Integration
             win.Loaded+=async(_,_)=>{
                 try {
                     if(shortcuts)await ShortcutProbe(win,assembly,args[1]=="--activate-running");
+                    else if(args.Length==2&&args[1]=="--spring")await SpringProbe(win,assembly);
                     else if(hourly)await HourlyProbe(win,assembly);
                     else if(still)await StillProbe(win);else if(drops)await DropProbe(win);else if(pointer)await PointerProbe(win);else await Test(win,assembly);
                     Log("PASS");app.Shutdown(0);
@@ -301,7 +302,7 @@ static partial class Integration
             prefs.GetType().GetProperty("Cached")!.SetValue(prefs,New("Reading",city,DateTimeOffset.Now,2,18,true));
         }
         Weather(place);Call(win,"InstallHourlyFixture");
-        Go("Home");Image(win,shell,"forecast");
+        Go("Home");Draw();Call(win,"SetHourlyHover",true);Image(win,shell,"forecast");
         await (Task)Call(win,"LoadApps")!;
         Call(win,"Collapse");
         var sampleDate=new DateTime(2026,12,26);
@@ -459,7 +460,12 @@ static partial class Integration
         Put("peek",true);Draw();win.UpdateLayout();
         Call(win,"SetHourlyHover",true);
         CheckView("hourly-peek","Peek",false);
-        Yes(Children(shell).OfType<TextBlock>().Any(t=>t.Text=="75%"),"Four-hour preview is visible with task");
+        Yes(!Children(shell).OfType<TextBlock>().Any(t=>t.Text=="降水概率"),"Preview hides probabilities during dwell");
+        Call(win,"Open",Id("Home"));Draw();win.UpdateLayout();
+        CheckView("hourly-before","Panel",false);
+        Call(win,"SetHourlyHover",true);
+        CheckView("hourly-panel","Panel",false);
+        Yes(Children(shell).OfType<TextBlock>().Any(t=>t.Text=="75%"),"Four hours after panel hover");
         Call(win,"SetHourlyHover",false);
         Pair("capsule-codex");
         Call(win,"Collapse");

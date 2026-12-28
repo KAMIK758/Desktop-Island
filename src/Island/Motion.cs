@@ -11,6 +11,11 @@ internal partial class Notch
     readonly Grid frame=new(){Background=Ink};
     readonly TranslateTransform lift=new();
     readonly UnreadLight glint=new();
+    ScaleTransform rimScale=>glint.ContourScale;
+    readonly Border rim=new(){
+        HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,
+        IsHitTestVisible=false
+    };
     static readonly SolidColorBrush Amber=B("#FFA14C"),Coral=B("#FF7970");
     long previewLightUntil;
     bool PreviewingLight=>leader.previewLightUntil>Now;
@@ -49,19 +54,32 @@ internal partial class Notch
     void SetupMotion(){
         Content=surface;surface.Children.Add(edgeBridge);surface.Children.Add(frame);
         frame.Clip=Geometry.Empty;frame.Children.Add(outgoing);frame.Children.Add(shell);
-        outgoing.RenderTransform=lift;
+        page.RenderTransform=pageOffset;
+        var depart=new TransformGroup();
+        depart.Children.Add(exitOffset);depart.Children.Add(lift);
+        outgoing.RenderTransform=depart;
+        System.Windows.Input.KeyboardNavigation.SetTabNavigation(outgoing,System.Windows.Input.KeyboardNavigationMode.None);
         shell.RenderTransform=lift;
-        shell.Children.Add(glint);
+        // Keep the rim on the moving edge while the content is laid out only once.
+        rim.RenderTransform=lift;rim.Child=glint;
+        frame.Children.Add(rim);
     }
     void PaintOutline(double f)
     {
-        double L(double a,double b)=>a+(b-a)*Math.Clamp(f,0,1);
-        double Size(double a,double b)=>L(a,b)+Math.Clamp((b-a)*Math.Max(0,f-1),-Math.Min(3,b*.09),4);
-        var value=currentOutline=f==1?end:new(Math.Min(Width,Size(start.Width,end.Width)),Math.Min(Height-CapsuleGap,Size(start.Height,end.Height)),L(start.Round,end.Round),L(start.Visible,end.Visible));
+        sampledPhase=f;
+        var value=currentOutline=SampleOutline(f);
         double h=value.Height,u=value.Round;
         double y=CapsuleGap*u;
         lift.Y=y;
         frame.Opacity=value.Visible;
+        if(end.Height>0&&glint.Kind!=LightKind.Off){
+            double sx=(value.Width-2*Shoulder)/(end.Width-2*Shoulder);
+            double sy=h/end.Height;
+            rimScale.ScaleX=sx;rimScale.ScaleY=sy;
+            // Keep a subtle line while the old and new curvatures differ most.
+            double fit=Math.Min(Math.Min(sx,sy),1/Math.Max(1,Math.Max(sx,sy)));
+            rim.Opacity=.18+.82*Ease((fit-.25)/.69);
+        }else {rimScale.ScaleX=rimScale.ScaleY=1;rim.Opacity=1;}
         if(h<.5||value.Visible<.003){frame.Clip=Geometry.Empty;return;}
         double mid=(frame.ActualWidth>0?frame.ActualWidth:Width)/2;
         double left=mid-value.Width/2+Shoulder,right=2*mid-left;
@@ -89,18 +107,18 @@ internal partial class Notch
         double h=hidden?0:Math.Ceiling(height);
         var next=new Outline(w,h,capsule?1:0,hidden?0:1);
         UpdateEdge(w);
-        leader.UpdateMaintenanceRate();
-        SyncLight(motion&&end!=next);
+        SyncLight(motion&&end!=next&&glint.Kind!=CurrentLight());
         if(next==end&&motion)return;
         var from=currentOutline;
         bool run=motion&&Animate&&from.Width>0&&from!=next;
+        double vx=horizontal.Speed(sampledPhase),vy=vertical.Speed(sampledPhase);
         int id=++motionId;
         BeginAnimation(PhaseProperty,null);
         start=from;end=next;
         frame.IsHitTestVisible=!hidden;
         if(!hidden){
             frame.Visibility=Visibility.Visible;
-            shell.Width=w;shell.Height=h;
+            shell.Width=rim.Width=w;shell.Height=rim.Height=h;
         }
         content.BeginAnimation(OpacityProperty,null);
         if(!run){
@@ -108,11 +126,9 @@ internal partial class Notch
             if(hidden)page.Child=null;
             return;
         }
-        bool spring=!hidden&&from.Visible>=.99&&Math.Abs(h-from.Height)>21;
-        var ms=hidden?125:from.Visible<.95?175:spring?(h>from.Height?260:205):205;
+        PlanMotion(from,next,vx,vy);
         PaintOutline(0);
-        var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(ms)){
-            EasingFunction=spring?new BackEase{Amplitude=.80,EasingMode=EasingMode.EaseOut}:new CubicEase{EasingMode=EasingMode.EaseOut},
+        var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(motionMs)){
             FillBehavior=FillBehavior.Stop};
         phase.Completed+=(_,_)=>{
             if(id!=motionId||closing)return;
@@ -122,9 +138,9 @@ internal partial class Notch
             if(hidden){frame.Visibility=Visibility.Collapsed;page.Child=null;}
         };
         BeginAnimation(PhaseProperty,phase);
-        if(!hidden&&outgoing.Child==null&&Math.Abs(from.Height-h)>16)
-            content.BeginAnimation(OpacityProperty,new DoubleAnimation(.25,1,TimeSpan.FromMilliseconds(ms*.8)){
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+        if(!hidden&&outgoing.Child==null&&from.Visible<.99)
+            content.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(145)){
+                EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
     }
     readonly DispatcherTimer desktopRefresh=new(){Interval=TimeSpan.FromMilliseconds(32)};
     nint foregroundHook,locationHook,minimizeHook;

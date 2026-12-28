@@ -13,6 +13,8 @@ internal enum LightKind { Off, Notification, Codex, Waiting, Completed, Timer, W
 internal sealed class UnreadLight : FrameworkElement
 {
     readonly MatrixTransform focalPoint=new();
+    AnimationClock? sweepClock;
+    internal ScaleTransform ContourScale {get;}=new();
     bool capsule,animate;
     long pulseId;
     static Color Hue(LightKind kind)=>kind switch {
@@ -54,6 +56,7 @@ internal sealed class UnreadLight : FrameworkElement
     }
     protected override AutomationPeer OnCreateAutomationPeer()=>new FrameworkElementAutomationPeer(this);
     public void Stop(){
+        sweepClock=null;
         if(focalPoint.HasAnimatedProperties)focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
     public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0){
@@ -148,6 +151,10 @@ internal sealed class UnreadLight : FrameworkElement
         return length;
     }
     protected override void OnRender(DrawingContext dc){
+        // Preserve progress on the perimeter across shape changes. A redraw
+        // must not teleport an active light to the start of its new path.
+        double progress=sweepClock?.CurrentProgress??0;
+        if(!capsule&&sweepClock?.CurrentGlobalSpeed<0)progress=2-progress;
         Stop();
         double w=ActualWidth,h=ActualHeight;
         if(Visibility!=Visibility.Visible||h<3||w<2*shoulder+12)return;
@@ -158,6 +165,13 @@ internal sealed class UnreadLight : FrameworkElement
         var path=Track(w,h,shoulder,inset,capsule);
         double length=PathLength=Length(path);
         if(length<8)return;
+        // Transform the path and the moving glow, never the pen thickness.
+        // The clock uses its own immutable path so a spring does not restart it.
+        ContourScale.CenterX=w*.5;
+        var stroke=path.Clone();
+        stroke.Transform=ContourScale;
+        var spot=new TransformGroup();
+        spot.Children.Add(focalPoint);spot.Children.Add(ContourScale);
         double strength=level switch{0=>.58,2=>1.35,_=>1};
         if(Kind==LightKind.Completed){
             // An exact pair of soft pulses around the full outline, no moving sweep.
@@ -165,7 +179,7 @@ internal sealed class UnreadLight : FrameworkElement
             void Glow(double width,double opacity){
                 var pen=new Pen(new SolidColorBrush(Color.FromArgb((byte)Math.Min(255,opacity*strength),sky.R,sky.G,sky.B)),width);
                 pen.Freeze();
-                dc.DrawGeometry(null,pen,path);
+                dc.DrawGeometry(null,pen,stroke);
             }
             if(!slim)Glow(CoreWidth+5,46);
             Glow(CoreWidth,245);
@@ -181,11 +195,13 @@ internal sealed class UnreadLight : FrameworkElement
         if(animate){
             var slide=new MatrixAnimationUsingPath{
                 PathGeometry=path,DoesRotateWithTangent=true,
+                BeginTime=TimeSpan.FromSeconds(-progress*seconds),
                 Duration=TimeSpan.FromSeconds(seconds),AutoReverse=!capsule,
                 RepeatBehavior=RepeatBehavior.Forever
             };
             Timeline.SetDesiredFrameRate(slide,40);
-            focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,slide);
+            sweepClock=slide.CreateClock();
+            focalPoint.ApplyAnimationClock(MatrixTransform.MatrixProperty,sweepClock);
         }else{
             focalPoint.Matrix=new Matrix(1,0,0,1,w*.5,h-inset);
         }
@@ -195,7 +211,7 @@ internal sealed class UnreadLight : FrameworkElement
         var color=HueColor;
         var outline=new Pen(new SolidColorBrush(Tint(slim?38:45,color.R,color.G,color.B)),slim?.9:1.1);
         outline.Freeze();
-        dc.DrawGeometry(null,outline,path);
+        dc.DrawGeometry(null,outline,stroke);
         void Band(double width,double power,double radius){
             var stops=coding?new GradientStopCollection {
                 new(Tint(245*power,233,219,255),0),new(Tint(225*power,194,157,255),.20),
@@ -215,9 +231,9 @@ internal sealed class UnreadLight : FrameworkElement
             stops.Freeze();
             var paint=new RadialGradientBrush(stops){MappingMode=BrushMappingMode.Absolute,
                 Center=new(0,0),GradientOrigin=new(0,0),RadiusX=reach*radius,RadiusY=across,
-                Transform=focalPoint};
+                Transform=spot};
             var pen=new Pen(paint,width){LineJoin=PenLineJoin.Round,StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
-            dc.DrawGeometry(null,pen,path);
+            dc.DrawGeometry(null,pen,stroke);
         }
         if(!slim){
             Band(CoreWidth+6,.098,1.08);

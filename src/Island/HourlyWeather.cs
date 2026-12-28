@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace Island;
@@ -51,16 +52,20 @@ internal partial class Notch
     DispatcherTimer? hourlyDelay;
     Shape hourlyShape;
     View hourlyView;
+    Mode hourlyMode;
     bool hourlyOpen;
     DateTimeOffset? hourlyUntil;
 
+    // The preview is read-only. Do not carry a pending dwell or an old
+    // forecast across a panel dismissal, page switch or media transition.
+    bool CanRevealForecast=>opened&&shape==Shape.Panel&&view is View.Home or View.Player;
     void ResetHourlyView(){
         hourlyDelay?.Stop();
         hourlyUntil=null;
         hourlyHost=null;
-        if(shape!=hourlyShape||view!=hourlyView||!SummaryVisible||mode==Mode.Weather||Current==null)
+        if(shape!=hourlyShape||view!=hourlyView||mode!=hourlyMode||!CanRevealForecast||Current==null)
             hourlyOpen=false;
-        hourlyShape=shape;hourlyView=view;
+        hourlyShape=shape;hourlyView=view;hourlyMode=mode;
     }
 
     void FitHourlyView(bool alerts){
@@ -76,9 +81,20 @@ internal partial class Notch
     }
 
     void SetHourlyHover(bool value){
-        if(closing||hourlyHost==null||hourlyOpen==value)return;
+        if(closing||hourlyHost==null||hourlyOpen==value||!CanRevealForecast)return;
         hourlyOpen=value;
         Draw();
+        if(!value||!Animate||hourlyHost?.Children.Count!=2)return;
+        // Let the forecast follow the moving bottom edge. Keep the summary
+        // and its pointer target stationary throughout this reveal.
+        var detail=hourlyHost.Children[1];
+        var shift=new TranslateTransform();
+        detail.RenderTransform=shift;
+        var duration=TimeSpan.FromMilliseconds(172);
+        detail.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,duration){
+            EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
+        shift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(-6,0,duration){
+            EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
     }
 
     FrameworkElement ForecastOnHover(FrameworkElement summary,Reading weatherNow){
@@ -86,6 +102,7 @@ internal partial class Notch
         // space between columns. Only arm a one-shot when a boundary is crossed.
         var area=hourlyHost=Stack(summary);
         area.Background=Brushes.Transparent;
+        if(!CanRevealForecast)return area;
         if(hourlyOpen)area.Children.Add(ForecastStrip(weatherNow));
         if(!HoverEnabled)return area;
         void CheckHover(object sender,RoutedEventArgs e){
@@ -96,7 +113,7 @@ internal partial class Notch
                 hourlyDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(125)};
                 hourlyDelay.Tick+=(_,_)=>{
                     hourlyDelay.Stop();
-                    if(!closing&&hourlyHost is {} host&&host.IsLoaded&&!dragging&&!receivingDrop)
+                    if(!closing&&CanRevealForecast&&hourlyHost is {} host&&host.IsLoaded&&!dragging&&!receivingDrop)
                         SetHourlyHover(host.IsMouseOver);
                 };
             }

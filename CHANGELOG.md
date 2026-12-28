@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.9](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.9) · 天气预览更简洁
+
+- 悬停时只显示当前天气和气温，展开后在天气行查看逐小时降水。
+- 调整开合回弹，恢复固定频率的顶边检测和维护。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.9) · [与 v1.2.8 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.8...v1.2.9)
+
 ## [v1.2.8](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.8) · 区分工作、等待和完成
 
 - 识别需要用户处理的 Codex 请求，以不同颜色区分工作、等待、消息和提醒。

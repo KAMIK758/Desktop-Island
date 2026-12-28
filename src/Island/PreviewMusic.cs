@@ -65,15 +65,16 @@ internal partial class Notch
 
     FrameworkElement Preview(){
         var p=Stack();
-        p.Width=hoverView==HoverView.Overview&&mode==Mode.Weather&&Current==null?286:FullWidth;
+        p.Width=hoverView==HoverView.Overview&&mode==Mode.Weather?(Current==null?286:234):FullWidth;
         FrameworkElement body;
         if(previewApps)body=FavoritesPreview();
         else if(previewPlayer)body=Player();
         else if(mode==Mode.Weather){
             var w=Current;
-            var summary=Split(Row(WeatherArt(w,35),Space(12),Stack(Text(WeatherLabel,14,White,true),
-                Space(0,3),Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,w==null?171:208))),Text(w?.Temp??"",18,Gold,true));
-            body=w==null?summary:Stack(summary,ForecastStrip(w));
+            var label=Text(WeatherLabel,14,White,true);
+            if(w==null)body=Row(WeatherArt(null,35),Space(12),Stack(label,Space(0,3),
+                Text(prefs.Place?.Label??"点击选择城市",12,Grey,false,171)));
+            else body=ForecastOnHover(Split(Row(WeatherArt(w,31),Space(10),label),Text(w.Temp,18,Gold,true)),w);
         }else{
             // Keep the overview's existing read-only music summary. Only
             // the dedicated player view has transport buttons.

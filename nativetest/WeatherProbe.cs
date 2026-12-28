@@ -51,14 +51,23 @@ static partial class Integration
                         Call(n,"Draw",false,false);n.UpdateLayout();await Task.Delay(130);
                     }
                     var tag=screen.DeviceName+(panel?" panel":" hover");
+                    if(panel)Yes(!Visible()&&!(bool)Get(n,"hourlyOpen"),tag+" waits for a separate weather hover");
                     MoveTo(Row(),12);await Task.Delay(520);
+                    if(!panel){
+                        Yes(!Visible()&&!(bool)Get(n,"hourlyOpen")&&Get(n,"shape").ToString()=="Peek",tag+" no precipitation on preview hover");
+                        MoveTo((Grid)Get(n,"shell"),22);await Task.Delay(160);
+                        continue;
+                    }
                     Yes(Visible(),tag+" pointer opens four-hour view");
                     MoveTo(Row(),Row().ActualHeight-12);await Task.Delay(340);
                     Yes(Visible(),tag+" bottom forecast stays open");
                     MoveTo((Grid)Get(n,"shell"),22);await Task.Delay(470);
                     Yes(!Visible()&&!(bool)Get(n,"hourlyOpen"),tag+" leaving weather closes forecast");
                 }
-                Call(n,"Collapse");n.Opacity=0;
+                MoveTo(Row(),12);await Task.Delay(45);
+                Call(n,"Collapse");await Task.Delay(390);
+                Yes(!(bool)Get(n,"hourlyOpen"),screen.DeviceName+" closing cancels pending dwell");
+                n.Opacity=0;
             }
         }finally{if(Still())Forms.Cursor.Position=saved;}
     }

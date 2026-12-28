@@ -108,11 +108,11 @@ internal partial class Notch
         desktop=Desktop.Normal;Redraw();
         int changes=0;SizeChangedEventHandler measured=(_,_)=>changes++;
         shell.SizeChanged+=measured;
-        Open(View.Home);await Task.Delay(310);UpdateLayout();
+        Open(View.Home);await Task.Delay(410);UpdateLayout();
         shell.SizeChanged-=measured;
         Check(changes<=2&&currentOutline==end&&RoundHit(),"Expanded without per-frame shell layout, changes="+changes);
         Collapse();await Task.Delay(20);Open(View.Home);await Task.Delay(30);Collapse();
-        await Task.Delay(260);Check(currentOutline==end&&lift.Y==0&&frame.Opacity==1,"Interrupted rapid expand/collapse settles");
+        await Task.Delay(360);Check(currentOutline==end&&lift.Y==0&&frame.Opacity==1,"Interrupted rapid expand/collapse settles");
         desktop=Desktop.Full;Draw();await Task.Delay(210);
         Check(frame.Visibility==Visibility.Collapsed&&!OnIsland(new Point(Width/2,5)),"Fade to fullscreen is click-through");
         desktop=Desktop.Normal;Draw();await Task.Delay(260);
