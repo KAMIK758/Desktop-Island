@@ -100,10 +100,12 @@ internal partial class Notch : Window
     void StopHost()
     {
         closing=true;
+        edgeWatch.Stop();
         glint.Stop();
         tick.Stop(); hover.Stop(); expiry.Stop();
-        if(leader!=this){leader.members.Remove(this);leader.SyncMessagePause();return;}
+        if(leader!=this){leader.members.Remove(this);leader.SyncMessagePause();leader.UpdateEdgeWatch();return;}
         StopDesktopEvents();
+        windowChoices.Clear();WatchWindowChoices();
         foreach(var child in members.ToArray())if(child!=this)child.Close();
         StopFallback();
         displayTimer?.Stop();
@@ -128,7 +130,7 @@ internal partial class Notch : Window
         if(msg==0x21&&!opened){handled=true;return 3;}
         if(msg==0x84){
             var point=PointFromScreen(new Point(unchecked((short)(long)lp),unchecked((short)((long)lp>>16))));
-            if(!OnIsland(point)){handled=true;return -1;}
+            if(!OverInteractiveArea(point)){handled=true;return -1;}
         }
         return 0;
     }
@@ -136,20 +138,22 @@ internal partial class Notch : Window
         return frame.IsHitTestVisible&&frame.Visibility==Visibility.Visible&&frame.Clip.FillContains(TranslatePoint(p,frame));
     }
     void SetPosition()=>AlignWindow();
-    Desktop Detect()=>InspectDesktop();
+    Desktop Detect()=>InspectDesktop(out _);
     void PollDesktop()
     {
         if(!initialized||closing||modal||dragging)return;
-        var d=Detect();
         if(opened){
             bool pressed=MouseDownAnywhere();
             if(!outsideDown&&pressed&&!OnIsland(Mouse.GetPosition(this)))Collapse();
             outsideDown=pressed;
             if(opened)return;
         }
-        if(d!=desktop){
-            desktop=d;peek=false;hover.Stop();Draw();
-        }
+        var d=InspectDesktop(out var owner);
+        if(d==desktop&&owner==maxOwner)return;
+        bool keepPreview=d==Desktop.Slim&&desktop==Desktop.Slim&&peek&&owner.Valid;
+        desktop=d;maxOwner=owner;
+        if(!keepPreview){peek=false;hover.Stop();leave.Stop();}
+        Draw();
     }
     static bool MouseDownAnywhere()=>(GetAsyncKeyState(1)&0x8000)!=0||(GetAsyncKeyState(2)&0x8000)!=0;
     void Mute()

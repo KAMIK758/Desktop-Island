@@ -54,7 +54,7 @@ internal partial class Notch
     {
         var list=Stack();
         string status=agent.Titles.Length==0?TaskLabel:$"{agent.Titles.Length} 项任务  ·  {agent.Status}";
-        list.Children.Add(Split(Row(Busy(agent.Status=="正在执行"),Space(10),Text(status,15,White,true,192)),Text(Quota,13,Mint,true,147)));
+        list.Children.Add(Split(Row(Busy(agent.Working),Space(10),Text(status,15,White,true,192)),Text(Quota,13,Mint,true,147)));
         if(agent.Titles.Length>0){
             var rows=Stack();
             for(int k=0;k<agent.Titles.Length;k++){
@@ -243,7 +243,7 @@ internal partial class Notch
             Btn(Text(levels[prefs.LightLevel],12,Mint),CycleLight,Selection,"跑马灯亮度",61,30));
         var p=Stack(
             Option("常态与悬停外形",prefs.Floating?"胶囊刘海":"瀑布刘海",()=>{prefs.Floating=!prefs.Floating;Save();Each(n=>n.Draw());},true),
-            MarginOf(Split(Text("未读跑马灯",13),light),0,2,0,4),
+            MarginOf(Split(Text("通知与任务跑马灯",13),light),0,2,0,4),
             Option("窗口最大化时",prefs.MaxSlim?"收为细条":"保留摘要",()=>{prefs.MaxSlim=!prefs.MaxSlim;Save();Each(n=>n.Draw());}),
             Option("天气位置",prefs.Place?.Label??"设置位置",()=>Go(View.Location)),
             Option("微信与 QQ 通知",prefs.MessagesEnabled?"已开启 · 查看状态":"未开启 · 去设置",()=>Go(View.Messages),prefs.MessagesEnabled),
@@ -253,7 +253,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.2",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.2.3",12,Grey),0,8,0,5));
         return p;
     }
 }

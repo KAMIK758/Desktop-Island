@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.3) · 最大化窗口的顶边手势
+
+- 胶囊向上补齐最大化窗口的悬停区域，中键可切换当前窗口的摘要与细条。
+- 增加 Codex 工作光带，并调整胶囊上下留白。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.3) · [与 v1.2.2 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.2...v1.2.3)
+
 ## [v1.2.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.2) · 给未读消息选一档亮度
 
 - 未读光带支持柔和、明亮和醒目三档，提供独立效果预览。

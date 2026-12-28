@@ -75,6 +75,80 @@ static class Integration
         }
         return 0;
     }
+    [DllImport("user32.dll")] static extern nint WindowFromPoint(System.Drawing.Point p);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(nint h,nint after,int x,int y,int w,int height,uint flags);
+    [DllImport("user32.dll")] static extern bool PostMessage(nint h,int msg,nint w,nint l);
+    [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")] static extern nint GetEx(nint h,int i);
+    [DllImport("user32.dll",EntryPoint="SetWindowLongPtrW")] static extern nint SetEx(nint h,int i,nint v);
+    static async Task PointerProbe(Window main){
+        await Task.Delay(400);
+        var prefs=Get(main,"prefs");
+        foreach(var name in new[]{"Floating","MaxSlim"})prefs.GetType().GetProperty(name)!.SetValue(prefs,true);
+        var box=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowActivated=false,
+            ShowInTaskbar=false,Topmost=true,Width=440,Height=310,IsHitTestVisible=false,
+            AllowsTransparency=true,Background=Brushes.Transparent,Opacity=0};
+        box.Show();
+        nint fixture=new System.Windows.Interop.WindowInteropHelper(box).Handle;
+        SetEx(fixture,-20,(GetEx(fixture,-20)&~(nint)0x08000080)|0x20);
+        for(int retry=0;retry<20;retry++){
+            var p=System.Windows.Forms.Cursor.Position;
+            await Task.Delay(300);
+            if(System.Windows.Forms.Cursor.Position==p&&System.Windows.Forms.Control.MouseButtons==System.Windows.Forms.MouseButtons.None)break;
+        }
+        var saved=System.Windows.Forms.Cursor.Position;
+        var last=saved;
+        void Move(int x,int y){
+            if(last!=System.Windows.Forms.Cursor.Position||System.Windows.Forms.Control.MouseButtons!=System.Windows.Forms.MouseButtons.None)
+                throw new OperationCanceledException("Pointer is in use");
+            System.Windows.Forms.Cursor.Position=last=new System.Drawing.Point(x,y);
+        }
+        try{
+            foreach(Window n in ((System.Collections.IEnumerable)Get(main,"members")).Cast<Window>().ToArray()){
+                var display=(System.Windows.Forms.Screen)Get(n,"display");
+                var b=display.Bounds;var work=display.WorkingArea;var mid=b.Left+b.Width/2;
+                double scale=VisualTreeHelper.GetDpi(n).DpiScaleX;
+                nint hwnd=(nint)Get(n,"handle");
+                string Shape()=>Get(n,"shape").ToString()!;
+                for(int i=0;i<2;i++)SetWindowPos(fixture,-1,work.Left,work.Top,work.Width,work.Height,0x10);
+                await Task.Delay(120);
+                Call(n,"PollDesktop");
+                n.Opacity=1; n.Topmost=true;
+                SetWindowPos(hwnd,-1,0,0,0,0,0x13);
+                Call(n,"Draw",false,false);
+                n.UpdateLayout();
+                Log($"{display.DeviceName} {scale} {Shape()} {work}");
+                Yes(Shape()=="Bar","Start on bar");
+                Move(mid,b.Top+(int)Math.Ceiling(scale*18));await Task.Delay(270);
+                Yes(Shape()=="Bar","No hover under bar");
+                Move(mid+(int)Math.Ceiling(scale*37),b.Top);await Task.Delay(240);
+                Yes(Shape()=="Bar","No hover beside top gap");
+                Move(mid,b.Top);
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                for(int i=0;i<28&&Shape()!="Peek";i++)await Task.Delay(12);
+                Yes(Shape()=="Peek","Native hover y=0 in "+clock.ElapsedMilliseconds+"ms");
+                await Task.Delay(305);
+                void Click(){
+                    Yes(WindowFromPoint(last)==hwnd&&System.Windows.Forms.Cursor.Position==last,"Native hit is our own island");
+                    var p=n.PointFromScreen(new Point(last.X,last.Y));
+                    nint lp=(int)Math.Round(p.X*scale)|((int)Math.Round(p.Y*scale)<<16);
+                    Yes(PostMessage(hwnd,0x207,16,lp)&&PostMessage(hwnd,0x208,0,lp),"Directed middle click");
+                }
+                Click();await Task.Delay(130);
+                Move(mid+420,b.Top+290);await Task.Delay(470);
+                Yes(Shape()=="Compact","Leave retains summary");
+                Move(mid,b.Top);await Task.Delay(450);
+                Yes(Shape()=="Peek","Summary top edge produces preview");
+                Move(mid,b.Top+(int)(scale*23));await Task.Delay(100);
+                Click();await Task.Delay(130);
+                Move(mid+420,b.Top+290);await Task.Delay(460);
+                Yes(Shape()=="Bar","Middle on preview restores bar");
+                if(n!=main)n.Opacity=0;
+            }
+        }finally{
+            if(System.Windows.Forms.Cursor.Position==last)System.Windows.Forms.Cursor.Position=saved;
+            box.Close();
+        }
+    }
     [STAThread] public static int Main(string[] args)
     {
         bool checkTray=args.Length==2&&args[1]=="--tray";
@@ -85,12 +159,14 @@ static class Integration
             var binary=Path.GetFullPath(args[0]);
             var assembly=Assembly.LoadFrom(binary);
             if(checkTray)return VerifyTray(assembly);
+            bool pointer=args.Length==2&&args[1]=="--pointer";
             var app=new Application();
             var notch=assembly.GetType("Island.Notch")!;
             var win=(Window)Activator.CreateInstance(notch,new object[]{true,false})!;
+            if(pointer)Call(win,"PrepareDisplayCheck");
             win.Loaded+=async(_,_)=>{
                 try {
-                    await Test(win,assembly);
+                    if(pointer)await PointerProbe(win);else await Test(win,assembly);
                     Log("PASS");app.Shutdown(0);
                 }catch(Exception ex){Log(ex.ToString());app.Shutdown(1);}
             };
@@ -282,7 +358,18 @@ static class Integration
         Pair("codex");
         prefs.GetType().GetProperty("Floating")!.SetValue(prefs,true);
         Call(win,"Collapse");Image(win,shell,"capsule");
+        await CaptureLight("codex-working",1110);
+        await CaptureLoop("codex-loop",true);
         Pair("capsule-codex");
+        Call(win,"Collapse");
+        var key=win.GetType().GetNestedType("WindowKey",BindingFlags.NonPublic)!;
+        Put("maxOwner",key.GetMethod("Read")!.Invoke(null,new[]{Get(win,"handle")})!);
+        Put("desktop",Enum.Parse(assembly.GetType("Island.Desktop")!,"Slim"));
+        Put("peek",true);
+        CheckView("max-window","Peek",false);
+        Put("maxOwner",Activator.CreateInstance(key)!);
+        Put("desktop",Enum.Parse(assembly.GetType("Island.Desktop")!,"Normal"));
+        Put("peek",false);
         prefs.GetType().GetProperty("Floating")!.SetValue(prefs,false);
         Weather(New("Place","新疆维吾尔自治区 · 巴音郭楞蒙古自治州 · 库尔勒市",41.7,86.1,false));
         Put("agent",Tasks("整理装配图纸与明细表，逐一核对零部件编号、材料和装配尺寸并导出打印版"));

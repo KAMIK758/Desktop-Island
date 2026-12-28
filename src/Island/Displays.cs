@@ -89,8 +89,9 @@ internal partial class Notch
         foreach(var member in leader.members)if(member.handle==hwnd)return true;
         return false;
     }
-    Desktop InspectDesktop()
+    Desktop InspectDesktop(out WindowKey owner)
     {
+        owner=default;
         var screen=display??Forms.Screen.PrimaryScreen;
         if(screen==null)return Desktop.Normal;
         if(moving&&(GetAsyncKeyState(1)&0x8000)!=0){
@@ -118,7 +119,15 @@ internal partial class Notch
                 if(full)return Desktop.Full;
             }
             if(r.Top>work.Top+3||r.Bottom<work.Top+work.Height/3)continue;
-            if(IsZoomed(win)||r.Bottom>=work.Bottom-5)return Desktop.Slim;
+            bool maximized=IsZoomed(win);
+            if(maximized||r.Bottom>=work.Bottom-5){
+                // Keep the slim policy for tiled windows. A temporary override
+                // requires a maximized or work-area-sized window on this display.
+                if(r.Left<=mid&&r.Right>mid&&(maximized||
+                    (r.Left<=work.Left+3&&r.Right>=work.Right-3&&r.Bottom>=work.Bottom-5)))
+                    owner=WindowKey.Read(win);
+                return Desktop.Slim;
+            }
             if(r.Left<=mid&&r.Right>mid)return Desktop.Normal;
         }
         return Desktop.Normal;

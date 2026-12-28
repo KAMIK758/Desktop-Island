@@ -106,7 +106,7 @@ internal partial class Notch
             var cursor=System.Windows.Forms.Cursor.Position;
             var point=new Point(cursor.X,cursor.Y);
             pause=members.Any(n=>n.initialized&&!n.closing&&n.IsVisible&&n.notices.Child!=null&&
-                n.OnIsland(n.PointFromScreen(point)));
+                n.OverInteractiveArea(n.PointFromScreen(point)));
         }
         if(pause==logic.Paused)return;
         logic.PauseChats(pause,Now);Schedule();

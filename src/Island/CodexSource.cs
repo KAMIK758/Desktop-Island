@@ -3,7 +3,10 @@ using System.Diagnostics;
 namespace Island;
 
 internal sealed record CodexState(bool Running, string Quota, string QuotaDetail, string Status,
-                                  string[] Titles, bool Connected);
+                                  string[] Titles, bool Connected)
+{
+    public bool Working=>Running&&Connected&&Status=="正在执行"&&Titles.Length>0;
+}
 
 /// <summary>
 /// Observes the local Windows desktop app. No new Codex server, hooks, thread control, auth files

@@ -6,6 +6,8 @@ using System.Windows.Media.Animation;
 
 namespace Island;
 
+internal enum LightKind { Off, Notification, Codex }
+
 // A fixed, inset path is redrawn only when its geometry changes. Each pen advances
 // along this same contour. No screenshot, layout timer or per-frame path building.
 internal sealed class UnreadLight : FrameworkElement
@@ -14,6 +16,7 @@ internal sealed class UnreadLight : FrameworkElement
     bool capsule,animate;
     int level;
     double shoulder;
+    public LightKind Kind {get;private set;}
     public bool ClosedTrack=>capsule;
     public bool Moving=>focalPoint.HasAnimatedProperties;
     public Point SamplePoint=>new(focalPoint.Matrix.OffsetX,focalPoint.Matrix.OffsetY);
@@ -31,8 +34,10 @@ internal sealed class UnreadLight : FrameworkElement
     public void Stop(){
         focalPoint.BeginAnimation(MatrixTransform.MatrixProperty,null);
     }
-    public void Configure(bool show,bool round,int intensity,bool moving,double inset,bool transition){
-        if(!show){
+    public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition){
+        bool colorChanged=Kind!=kind;
+        Kind=kind;
+        if(kind==LightKind.Off){
             if(Visibility!=Visibility.Collapsed){
                 Stop();BeginAnimation(OpacityProperty,null);
                 Visibility=Visibility.Collapsed;
@@ -40,10 +45,10 @@ internal sealed class UnreadLight : FrameworkElement
             return;
         }
         intensity=Math.Clamp(intensity,0,2);
-        bool changed=Visibility!=Visibility.Visible||capsule!=round||level!=intensity||animate!=moving||shoulder!=inset;
+        bool changed=colorChanged||Visibility!=Visibility.Visible||capsule!=round||level!=intensity||animate!=moving||shoulder!=inset;
         capsule=round;level=intensity;animate=moving;shoulder=inset;
         if(changed){
-            AutomationProperties.SetName(this,capsule?"胶囊跑马灯":"瀑布跑马灯");
+            AutomationProperties.SetName(this,(capsule?"胶囊跑马灯":"瀑布跑马灯")+(kind==LightKind.Codex?" · Codex 工作中":""));
             Visibility=Visibility.Visible;
             InvalidateVisual();
         }
@@ -135,11 +140,16 @@ internal sealed class UnreadLight : FrameworkElement
         }
         Color Tint(double alpha,int r,int g,int b)=>Color.FromArgb((byte)Math.Clamp(Math.Round(alpha*strength),0,255),
             (byte)r,(byte)g,(byte)b);
-        var outline=new Pen(new SolidColorBrush(Tint(slim?38:45,105,212,208)),slim?.9:1.1);
+        bool coding=Kind==LightKind.Codex;
+        var outline=new Pen(new SolidColorBrush(coding?Tint(slim?38:45,164,135,255):Tint(slim?38:45,105,212,208)),slim?.9:1.1);
         outline.Freeze();
         dc.DrawGeometry(null,outline,path);
         void Band(double width,double power,double radius){
-            var stops=new GradientStopCollection {
+            var stops=coding?new GradientStopCollection {
+                new(Tint(245*power,233,219,255),0),new(Tint(225*power,194,157,255),.20),
+                new(Tint(185*power,151,105,255),.42),new(Tint(112*power,116,105,249),.64),
+                new(Tint(41*power,86,126,252),.83),new(Tint(0,77,143,248),1)
+            }:new GradientStopCollection {
                 new(Tint(245*power,174,255,237),0),new(Tint(225*power,90,246,214),.20),
                 new(Tint(185*power,46,220,212),.42),new(Tint(112*power,48,198,227),.64),
                 new(Tint(41*power,77,174,237),.83),new(Tint(0,80,160,250),1)

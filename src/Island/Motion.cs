@@ -13,6 +13,16 @@ internal partial class Notch
     readonly UnreadLight glint=new();
     long previewLightUntil;
     bool PreviewingLight=>leader.previewLightUntil>Now;
+    LightKind CurrentLight(){
+        if(shape==Shape.Hidden)return LightKind.Off;
+        if(PreviewingLight)return LightKind.Notification;
+        if(logic.Quiet)return LightKind.Off;
+        if(logic.Pending.Count>0||agent.Working&&logic.Alerts)return LightKind.Notification;
+        return agent.Working?LightKind.Codex:LightKind.Off;
+    }
+    void SyncLight(bool transition=false){
+        glint.Configure(CurrentLight(),shape==Shape.Panel||prefs.Floating,prefs.LightLevel,Animate,Shoulder,transition);
+    }
     void PreviewLight(){
         leader.previewLightUntil=Now+6000;
         if(opened)Collapse();
@@ -29,7 +39,8 @@ internal partial class Notch
     static readonly DependencyProperty PhaseProperty=DependencyProperty.Register(
         "Phase",typeof(double),typeof(Notch),new PropertyMetadata(1d,(d,e)=>((Notch)d).PaintOutline((double)e.NewValue)));
     void SetupMotion(){
-        Content=frame;frame.Clip=Geometry.Empty;frame.Children.Add(shell);
+        Content=surface;surface.Children.Add(edgeBridge);surface.Children.Add(frame);
+        frame.Clip=Geometry.Empty;frame.Children.Add(shell);
         shell.RenderTransform=lift;
         shell.Children.Add(glint);
     }
@@ -38,7 +49,7 @@ internal partial class Notch
         double L(double a,double b)=>a+(b-a)*f;
         var value=currentOutline=new(L(start.Width,end.Width),L(start.Height,end.Height),L(start.Round,end.Round),L(start.Visible,end.Visible));
         double h=value.Height,u=value.Round;
-        double y=8*u;
+        double y=CapsuleGap*u;
         lift.Y=y;
         frame.Opacity=value.Visible;
         if(h<.5||value.Visible<.003){frame.Clip=Geometry.Empty;return;}
@@ -67,8 +78,8 @@ internal partial class Notch
         double w=hidden?92:Math.Ceiling(width)+2*Shoulder;
         double h=hidden?0:Math.Ceiling(height);
         var next=new Outline(w,h,capsule?1:0,hidden?0:1);
-        bool showLight=!hidden&&(PreviewingLight||!logic.Quiet&&logic.Pending.Count>0);
-        glint.Configure(showLight,capsule,prefs.LightLevel,Animate,Shoulder,motion&&end!=next);
+        UpdateEdge(w);
+        SyncLight(motion&&end!=next);
         if(next==end&&motion)return;
         var from=currentOutline;
         bool run=motion&&Animate&&from.Width>0&&from!=next;

@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace Island;
 internal partial class Notch
 {
-    async Task CheckLights(MediaInfo song,Action<string> log){
+    async Task CheckLights(CodexState sample,MediaInfo song,Action<string> log){
         void Check(bool ok,string name){if(!ok)throw new InvalidOperationException(name);log("OK "+name);}
         static IEnumerable<Button> Buttons(DependencyObject node){
             if(node is Button b)yield return b;
@@ -84,8 +84,52 @@ internal partial class Notch
         Check(All(n=>n.glint.IsVisible)&&logic.Pending.Contains(ChatApp.QQ),"Preview timeout keeps real unread items");
         Mute();Redraw();
         Check(All(n=>!n.glint.IsVisible&&!n.glint.Moving),"Do not disturb cancels existing glow");
-        glint.Configure(true,true,1,false,Shoulder,false);UpdateLayout();
+        void State(CodexState state)=>Each(n=>{n.Agent(state);n.UpdateLayout();});
+        bool Light(LightKind k)=>All(n=>n.glint.Kind==k&&n.glint.IsVisible==(k!=LightKind.Off));
+        State(sample);
+        Check(Light(LightKind.Off),"Quiet also mutes task lighting");
+        Mute();Redraw();
+        Check(Light(LightKind.Codex)&&All(n=>n.mode==Mode.Music),"Active task while music retains priority");
+        var idle=sample with {Status="暂无任务",Titles=[]};
+        State(idle);
+        Check(Light(LightKind.Off),"Idle app does not light");
+        foreach(string status in new[]{"排队中","等待响应","状态待确认"}){
+            State(sample with {Status=status});
+            Check(Light(LightKind.Off),"Ignore "+status);
+        }
+        State(sample with {Connected=false});
+        Check(Light(LightKind.Off),"Offline source never shows activity");
+        State(sample);
+        Check(Light(LightKind.Codex)&&All(n=>n.glint.Moving==Animate),"Task starts during music without an extra draw");
+        logic.Chat("微信 · 测试","提醒",Now);Redraw();
+        Check(Light(LightKind.Notification),"Immediate notification priority while working");
+        logic.Chat("QQ · 测试","提醒",Now);logic.Expire(Now+5000);Redraw();
+        Check(Light(LightKind.Notification),"Two pending apps keep notification color");
+        Acknowledge(ChatApp.WeChat);Redraw();
+        Check(Light(LightKind.Notification),"Last pending app retains priority");
+        State(idle);
+        Check(Light(LightKind.Notification),"Task finishing cannot cancel unread");
+        State(sample);Acknowledge(ChatApp.QQ);Redraw();
+        Check(Light(LightKind.Codex),"Last acknowledgement restores ongoing task");
+        logic.Notify("电源","",1,Now);Redraw();
+        Check(Light(LightKind.Notification),"Temporary event takes priority");
+        logic.Expire(Now+3000);Redraw();
+        Check(Light(LightKind.Codex),"Temporary notification expiry restores ongoing work");
+        other.Open(View.Settings);Redraw();
+        var panel=other.page.Child;
+        State(idle);State(sample);
+        Check(Light(LightKind.Codex)&&other.page.Child==panel,"Same size settings panel refreshes light alone");
+        other.Collapse();
+        Each(n=>n.desktop=Desktop.Slim);Redraw();
+        Check(Light(LightKind.Codex)&&All(n=>n.shape==Shape.Bar),"Task on slim strip");
+        Each(n=>n.desktop=Desktop.Full);Redraw();
+        Check(Light(LightKind.Off)&&All(n=>!n.glint.Moving),"Hidden tasks leave no running animations");
+        Each(n=>n.desktop=Desktop.Normal);prefs.Floating=false;Redraw();
+        Check(Light(LightKind.Codex)&&All(n=>!n.glint.ClosedTrack),"Task restored on waterfall");
+        State(idle);
+        Check(Light(LightKind.Off)&&All(n=>!n.glint.Moving),"Task completion stops clocks");
+        glint.Configure(LightKind.Notification,true,1,false,Shoulder,false);UpdateLayout();
         Check(glint.IsVisible&&!glint.Moving&&glint.CoreWidth>2,"Reduced motion leaves a stationary mark");
-        glint.Configure(false,true,1,false,Shoulder,false);
+        glint.Configure(LightKind.Off,true,1,false,Shoulder,false);
     }
 }

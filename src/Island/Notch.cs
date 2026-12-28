@@ -61,10 +61,7 @@ internal partial class Notch
         shell.Children.Add(content);content.Children.Add(page);content.Children.Add(notices);
         content.HorizontalAlignment=HorizontalAlignment.Center;content.VerticalAlignment=VerticalAlignment.Top;
         frame.SizeChanged+=(_,_)=>PaintOutline((double)GetValue(PhaseProperty));
-        shell.MouseEnter+=(_,_)=>{leave.Stop();leader.SyncMessagePause();if(!opened&&!peek&&!test)hover.Start();};
-        shell.MouseLeave+=(_,_)=>{hover.Stop();leader.SyncMessagePause();if(!opened&&peek&&!test)leave.Start();};
-        leave.Tick+=(_,_)=>{leave.Stop();if(!shell.IsMouseOver&&!opened){peek=false;Draw();}};
-        hover.Tick+=(_,_)=>{hover.Stop();if(!opened && shell.IsMouseOver){peek=true;Draw();}};
+        SetupHover();
         shell.PreviewMouseLeftButtonDown+=(_,_)=>{
             // A file hover opens a drop target without taking focus. A later click
             // must still opt into keyboard focus before opening Win+V or a text box.
@@ -86,7 +83,9 @@ internal partial class Notch
     {
         if(closing)return;
         var prev=shape;
-        shape=logic.Select(desktop==Desktop.Slim&&(!prefs.MaxSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
+        shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
+        double pad=(prefs.Floating||shape==Shape.Panel)&&shape is not (Shape.Bar or Shape.Hidden)?2:0;
+        content.Margin=new Thickness(0,pad,0,pad);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
         bool reuse=alertsOnly&&prev==Shape.Panel&&shape==Shape.Panel&&pendingMask==PendingMask;
         pendingMask=PendingMask;
@@ -104,7 +103,7 @@ internal partial class Notch
         }
         if(shape==Shape.Bar){
             notices.Child=null;
-            Resize(70,5,motion);return;
+            Resize(70,prefs.Floating?7:5,motion);return;
         }
         // Keep a message under the pointer while the preview opens beneath it.
         bool above=shape==Shape.Peek&&logic.Message!=null;
@@ -118,11 +117,11 @@ internal partial class Notch
         if(taskDetails!=null)taskDetails.MaxHeight=crowded?57:76;
         page.Child?.Measure(free);
         var main=page.Child?.DesiredSize??default;
-        notices.Child=show?Scroll(NoticeList(),Math.Max(60,Height-20-main.Height)):null;
+        notices.Child=show?Scroll(NoticeList(),Math.Max(60,Height-20-main.Height-pad*2)):null;
         notices.Child?.Measure(free);
         var extra=notices.Child?.DesiredSize??default;
         var size=new Size(Math.Max(main.Width,extra.Width),main.Height+extra.Height);
-        Resize(Math.Max(size.Width,shape==Shape.Compact?124:0),size.Height,motion);
+        Resize(Math.Max(size.Width,shape==Shape.Compact?124:0),size.Height+pad*2,motion);
     }
     void Open(View which)
     {
@@ -154,7 +153,7 @@ internal partial class Notch
         if(!test){
             SetStyle(handle,-20,GetStyle(handle,-20)|0x08000000);
             if(restore&&GetForegroundWindow()==handle&&previous!=0&&!IsIconic(previous)&&!MouseDownAnywhere())SetForegroundWindow(previous);
-            previous=0;desktop=Detect();
+            previous=0;desktop=InspectDesktop(out maxOwner);
         }
         Draw();
     }
@@ -168,11 +167,12 @@ internal partial class Notch
     {
         agent=s;
         if(SummaryVisible||(!opened&&mode!=Mode.Music))Draw();
+        else SyncLight(); // Music and unrelated panels still reflect work without rebuilding controls.
     }
     void Tick()
     {
         FinishLightPreview();
-        if(!test&&Now>=checkScreensAt){checkScreensAt=Now+3000;SyncDisplays(false);}
+        if(!test&&Now>=checkScreensAt){checkScreensAt=Now+3000;PruneWindowChoices();SyncDisplays(false);}
         if(!test){
             CheckBreaks();
             if(CanFallback&&Now>=nextHookCheck)ScanWeChat();
@@ -226,7 +226,7 @@ internal partial class Notch
             row=Row(Cover(media,23),Space(11),Text(media!.Title,13.5,White,true,180),Space(14),Wave());
         else if(mode==Mode.Codex){
             var task=TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
-            row=Row(Busy(agent.Status=="正在执行"),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
+            row=Row(Busy(agent.Working),Space(9),Text(task,13,White,true,logic.Pending.Count>1?142:170),
               MarginOf(new Border{Width=1,Background=Line,Height=16},11,0,11),Text(Quota,12.5,Mint,true,156));
         }else{
             row=Row(WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
@@ -244,6 +244,7 @@ internal partial class Notch
             var block=Stack(weather);
             block.Width=286;
             AddPending(block);
+            AddWindowHint(block);
             return MarginOf(block,20,11,20,15);
         }
         var p=Stack();p.Width=FullWidth;
@@ -254,7 +255,7 @@ internal partial class Notch
             p.Children.Add(Divider());
         }
         if(agent.Running){p.Children.Add(CodexSummary());p.Children.Add(Divider());}
-        p.Children.Add(WeatherSummary(false));AddPending(p);
+        p.Children.Add(WeatherSummary(false));AddPending(p);AddWindowHint(p);
         return MarginOf(p,20,11,20,14);
     }
     FrameworkElement CodexSummary()
@@ -264,7 +265,7 @@ internal partial class Notch
         if(opened)title.ToolTip=TaskLabel;
         var lines=Stack(title,Space(0,3),Text(sub,12,Grey));
         var left=Split(MarginOf(lines,0,0,10),Text(Quota,13,Mint,true,148));
-        return Split(MarginOf(Busy(agent.Status=="正在执行"),0,0,10),left,fitStart:true);
+        return Split(MarginOf(Busy(agent.Working),0,0,10),left,fitStart:true);
     }
     FrameworkElement NoticeList()
     {

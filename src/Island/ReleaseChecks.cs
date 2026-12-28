@@ -72,7 +72,7 @@ internal partial class Notch
         await CheckSampleText(log,Check);
         prefs.Body=true;prefs.MessagesEnabled=true;prefs.BannerText=true;
         Agent(sample);Redraw();
-        Check(OnIsland(new Point(Width/2,1))&&lift.Y==0&&glint.Visibility==Visibility.Collapsed,"Waterfall at top, no stray glow");
+        Check(OnIsland(new Point(Width/2,1))&&lift.Y==0&&glint.Kind==LightKind.Codex,"Waterfall at top with active Codex light");
         peek=true;Redraw();
         Check(lift.Y==0,"Waterfall preview");
         Open(View.Home);Redraw();
@@ -101,7 +101,7 @@ internal partial class Notch
         Check(glint.IsVisible&&logic.Pending.Count==2&&logic.Messages.Count==0,"Unread glow after expiry");
         Acknowledge(ChatApp.QQ);Redraw();
         Check(glint.IsVisible&&logic.Pending.SetEquals([ChatApp.WeChat]),"Other app pending");
-        Acknowledge(ChatApp.WeChat);Redraw();Check(!glint.IsVisible,"No glow after final app opened");
+        Acknowledge(ChatApp.WeChat);Redraw();Check(glint.Kind==LightKind.Codex,"Codex color restored after final app opened");
         Open(View.Settings);logic.Remind(BreakType.Stretch|BreakType.Water,Now);
         ReceiveMessage("微信 · 演示",longText);Redraw();
         logic.Clear();Collapse();

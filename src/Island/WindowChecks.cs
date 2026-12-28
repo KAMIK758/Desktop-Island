@@ -1,0 +1,119 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Text.Json;
+using Rect=System.Drawing.Rectangle;
+
+namespace Island;
+internal partial class Notch
+{
+    // Isolated fixtures only. No real app is resized or sent mouse events.
+    async Task CheckWindows(CodexState sample,Action<string> log){
+        void Assert(bool ok,string name){if(!ok)throw new InvalidOperationException(name);log("OK "+name);}
+        void Update(){Each(n=>{n.PollDesktop();n.Draw(false);n.UpdateLayout();});}
+        void Preview(Notch n,bool show){n.peek=show;n.Draw(false);n.UpdateLayout();}
+        void Middle(Notch n,bool gap=false){
+            var receiver=gap?(UIElement)n.edgeBridge:n.shell;
+            receiver.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Middle){
+                RoutedEvent=Mouse.PreviewMouseDownEvent});
+            n.Draw(false);n.UpdateLayout();
+        }
+        var boxes=new List<Window>();
+        Window Create(){
+            var box=new Window{
+                WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowActivated=false,
+                ShowInTaskbar=false,Topmost=true,Width=440,Height=310,IsHitTestVisible=false,
+                AllowsTransparency=true,Background=Brushes.Transparent,Opacity=0};
+            box.Show();boxes.Add(box);
+            var h=new WindowInteropHelper(box).Handle;
+            SetStyle(h,-20,(GetStyle(h,-20)&~(nint)0x08000080)|(nint)0x20);
+            return box;
+        }
+        async Task<nint> Position(Window box,Rect r){
+            var h=new WindowInteropHelper(box).Handle;
+            for(int i=0;i<2;i++)SetWindowPos(h,-1,r.Left,r.Top,r.Width,r.Height,0x10);
+            await Task.Delay(110);
+            Update();return h;
+        }
+        try{
+            await Task.Delay(550);
+            Each(n=>n.Agent(sample));
+            prefs.Floating=true;prefs.MaxSlim=true;
+            var original=JsonSerializer.Serialize(prefs);
+            var a=Create();var b=Create();
+            var monitors=members.ToArray();
+            foreach(var n in monitors){
+                var work=n.display!.WorkingArea;var bounds=n.display.Bounds;
+                if(work==bounds)throw new InvalidOperationException("Test requires a reserved taskbar area");
+                var h=await Position(a,work);
+                var key=WindowKey.Read(h);
+                log($"screen={n.display.DeviceName} dpi={GetDpiForWindow(n.handle)} mode={n.desktop} shape={n.shape}");
+                Assert(n.maxOwner==key&&n.desktop==Desktop.Slim&&n.shape==Shape.Bar,"Maximized window detected per monitor");
+                double x=n.ActualWidth/2;
+                Point At(double dx,double y)=>new(x+dx,y);
+                Assert(n.end.Height==7&&n.end.Width-2*Shoulder==70&&n.lift.Y==8,"Thicker seven DIP bar, same gap and width");
+                Assert(n.InTopZone(At(0,0))&&n.InTopZone(At(34,7))&&!n.InTopZone(At(36,1))&&
+                    !n.InTopZone(At(0,8))&&!n.InTopZone(At(0,15))&&!n.InTopZone(At(0,-1)),"Only extend upward across 8 DIP");
+                Assert(!n.OverInteractiveArea(At(0,0))&&n.OverInteractiveArea(At(0,11))&&!n.OverInteractiveArea(At(0,16)),
+                    "No early click capture, no area below the strip");
+                var real=new System.Drawing.Point(bounds.Left+bounds.Width/2,bounds.Top);
+                Assert(n.OverEdge(real)&&!n.OverEdge(new(real.X+70,real.Y)),"Screen coordinates include top pixel only above the bar");
+                Middle(n);Assert(n.UseSlim&&windowChoices.Count==0,"Middle click ignored before preview");
+                Preview(n,true);
+                Assert(n.OverInteractiveArea(At(0,0))&&!n.OverInteractiveArea(At(36,0))&&n.shape==Shape.Peek,
+                    "Bridge for middle click stays within initial width");
+                var peekHeight=n.end.Height;
+                Middle(n,true);
+                Assert(!n.UseSlim&&n.peek&&windowChoices.Count==1&&prefs.MaxSlim,"Middle click on bridge keeps preview and global setting");
+                Preview(n,false);var compactHeight=n.end.Height;
+                Assert(n.shape==Shape.Compact&&n.InTopZone(At(0,0))&&!n.InTopZone(At(n.topWidth/2+2,0))
+                    &&!n.OverInteractiveArea(At(0,CapsuleGap+compactHeight+1)),"Summary persists without enlarging bottom edge");
+                var second=await Position(b,work);
+                Assert(n.maxOwner.Handle==second&&n.shape==Shape.Bar,"Second window of same process uses its own default");
+                Preview(n,true);
+                await Position(a,work);
+                Assert(n.maxOwner==key&&n.shape==Shape.Peek&&!n.UseSlim,"First choice restored between maximized windows");
+                Preview(n,false);
+                if(monitors.Length>1){
+                    var other=monitors.First(p=>p!=n);
+                    await Position(a,other.display!.WorkingArea);
+                    Assert(n.shape==Shape.Bar&&other.shape==Shape.Compact&&other.maxOwner==key,"Choice follows window across displays");
+                    await Position(a,work);
+                }
+                await Position(a,new Rect(work.Left+work.Width/4,work.Top,work.Width/2,work.Height/2));
+                Assert(!n.maxOwner.Valid&&n.desktop==Desktop.Normal&&!n.InTopZone(At(0,0)),"Normal window has no extra top detection");
+                await Position(a,work);
+                Assert(n.maxOwner==key&&!n.UseSlim,"Restore then maximize keeps choice");
+                await Position(a,bounds);
+                Assert(n.shape==Shape.Hidden&&!n.maxOwner.Valid&&!n.InTopZone(At(0,0)),"Fullscreen excludes top area and window shortcut");
+                await Position(a,work);
+                prefs.Floating=false;Update();
+                Assert(n.end.Height==compactHeight-4&&!n.InTopZone(At(0,0)),"Capsule adds two DIP above and below summary");
+                Preview(n,true);
+                Assert(n.end.Height==peekHeight-4&&n.edgeBridge.Visibility==Visibility.Collapsed,"Waterfall keeps original height and no bridge");
+                Middle(n);Preview(n,false);
+                Assert(n.shape==Shape.Bar&&windowChoices.Count==0,"Middle click on visible preview restores default in waterfall");
+                prefs.Floating=true;Update();
+                n.Open(View.Home);n.Draw(false);n.UpdateLayout();
+                Assert(!n.InTopZone(At(0,0))&&!n.OverInteractiveArea(At(0,0))&&n.content.Margin.Top==2&&
+                    n.content.Margin.Bottom==2,"Expanded panel keeps its transparent gap and vertical padding");
+                n.Collapse();Update();
+                Preview(n,true);Middle(n);Preview(n,false);
+                a.Close();await Task.Delay(230);Update();
+                Assert(!windowChoices.ContainsKey(key)&&n.maxOwner.Handle==second&&n.UseSlim,"Destroy event forgets closed window");
+                a=Create();await Position(a,work);
+                Assert(n.shape==Shape.Bar&&windowChoices.Count==0,"New window starts with original setting");
+                prefs.MaxSlim=false;Update();
+                Preview(n,true);Middle(n);Preview(n,false);
+                Assert(n.shape==Shape.Bar&&!prefs.MaxSlim,"Default summary can be made thin temporarily");
+                Preview(n,true);Middle(n);Preview(n,false);
+                Assert(n.shape==Shape.Compact&&windowChoices.Count==0,"Repeated click returns to summary");
+                prefs.MaxSlim=true;Update();
+                Assert(original==JsonSerializer.Serialize(prefs),"Temporary choices never enter preferences");
+            }
+        }finally{
+            foreach(var box in boxes)if(box.IsVisible)box.Close();
+        }
+    }
+}

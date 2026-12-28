@@ -13,7 +13,7 @@ internal static class Checks
     public static int Run(Application app,string[] args)
     {
         string mode=args.FirstOrDefault()??"ui";
-        if(mode is not ("lights" or "cover" or "release" or "ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
+        if(mode is not ("windows" or "lights" or "cover" or "release" or "ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
         var dir=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"reports",mode)).FullName;
         string log=Path.Combine(dir,"run.txt");
         File.WriteAllText(log,"");
@@ -22,7 +22,7 @@ internal static class Checks
         app.DispatcherUnhandledException+=(_,e)=>{e.Handled=true;Fail(e.Exception);};
         try{
             var window=new Notch(true,mode=="host");
-            if(mode is "lights" or "cover" or "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
+            if(mode is "windows" or "lights" or "cover" or "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
             window.Loaded+=async(_,_)=>{
                 try {await window.Check(mode,dir,Log);Log("PASS");app.Shutdown(0);}
                 catch(Exception e){Fail(e);}
@@ -51,7 +51,8 @@ internal partial class Notch
         var music=new MediaInfo("远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
         void Assert(bool yes,string title){if(!yes)throw new Exception(title);log("OK "+title);}
         if(kind=="cover"){await CheckCover(log);return;}
-        if(kind=="lights"){await CheckLights(music,log);return;}
+        if(kind=="windows"){await CheckWindows(sample,log);return;}
+        if(kind=="lights"){await CheckLights(sample,music,log);return;}
         if(kind=="release"){await CheckRelease(sample,log);return;}
         if(kind=="displays"){await CheckDisplays(sample,music,log);return;}
         if(kind=="host"){
@@ -60,6 +61,8 @@ internal partial class Notch
             Assert(initialized&&handle!=0&&tray?.Icon!=null&&tick.IsEnabled,"Native host & tray creation");
             Assert(OnIsland(new Point(Width/2,6))&&!OnIsland(new Point(10,200))&&!OnIsland(new Point(Width/2,530)),"Opaque hit & transparent exclusion");
             Assert(agent.Running&&agent.Connected&&agent.Titles.Length>0&&agent.Quota.Contains('%'),"Current desktop task and account quota");
+            log($"Native Codex working={agent.Working} light={glint.Kind}");
+            Assert(!agent.Working||glint.Kind==LightKind.Codex,"Running desktop task light");
             bool handled=false;
             Assert(WndProc(handle,0x21,0,0,ref handled)==3&&handled,"Do not activate on hover");
             Open(View.Home);Draw(false);UpdateLayout();
