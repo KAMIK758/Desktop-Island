@@ -65,7 +65,9 @@ jobs:
         with:
           persist-credentials: false
           path: control
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            codextest
       - name: Check out the corresponding immutable source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,8 +88,9 @@ jobs:
           if (!$sdk) { throw 'No .NET 10 SDK.' }
           @{ sdk = @{version = "$sdk"; rollForward = 'disable'} } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM global.json
           dotnet --version
-          dotnet run --project ./codextest/CodexTest.csproj -c Release
-          if ($LASTEXITCODE) { throw 'Codex tests failed.' }
+          & ../control/.github/scripts/Test-Archive.ps1 -Source .
+          git diff --exit-code -- src codextest
+          if ($LASTEXITCODE) { throw 'Unexpected source change during tests.' }
           foreach ($test in 'bridgetest/BridgeTest.csproj','nativetest/NativeTest.csproj') {
             dotnet build $test -c Release --nologo
             if ($LASTEXITCODE) { throw "Test build failed: $test" }
