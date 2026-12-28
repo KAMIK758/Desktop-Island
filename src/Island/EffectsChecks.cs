@@ -127,7 +127,24 @@ internal partial class Notch
         ApplyCodex(waiting);ApplyCodex(work);Redraw();
         Assert(logic.Status==null&&ColorIs(LightKind.Codex),"Reply immediately dismisses stale input prompt");
         Each(n=>n.Music(song));Redraw();
-        Assert(Every(n=>n.breathingLogo==null)&&ColorIs(LightKind.Codex),"Music keeps task light without hidden breathing");
+        Assert(Every(n=>n.musicQuotaText!=null&&(n.breathingLogo?.HasAnimatedProperties==true)==Animate)&&ColorIs(LightKind.Codex),"Music keeps task light and the visible ChatGPT icon breathes");
+        if(Animate){
+            peek=true;Draw();UpdateLayout();
+            await Task.Delay(44);
+            Assert(songLinks.Count==3&&songLinks.All(pair=>{
+                var a=RelativeBox(pair.Before);var b=RelativeBox(pair.After);
+                return Math.Abs(a.X-b.X)<.7&&Math.Abs(a.Y-b.Y)<.7&&Math.Abs(a.Height-b.Height)<.7;
+            }),"Cover, track and waveform are aligned during the crossfade");
+            Assert(songEntering.Count>0&&songLeaving.Count>0&&
+                (songLeaving.All(e=>e.Opacity==0)||songEntering.All(e=>e.Opacity==0)),
+                "Incoming and outgoing details never occupy the same frame");
+            Collapse();await Task.Delay(390);
+            Assert(songLinks.Count==0&&songEntering.Count==0&&songLeaving.Count==0&&songArranged==null&&
+                musicQuotaText?.IsVisible==true&&musicQuotaText.Opacity==1,"No lingering motion transforms or hidden quota after collapse");
+        }
+        prefs.MusicQuota=false;Redraw();
+        Assert(Every(n=>n.breathingLogo==null&&n.musicQuotaText==null)&&ColorIs(LightKind.Codex),"Music-only mode keeps task light without hidden breathing");
+        prefs.MusicQuota=true;Redraw();
         ApplyCodex(waiting);logic.Expire(Now+5000);Redraw();
         Assert(ColorIs(LightKind.Waiting)&&mode==Mode.Music,"Waiting remains visible over music");
         Mute();Redraw();Assert(ColorIs(LightKind.Off)&&Every(n=>!n.glint.Moving),"Do not disturb clears waiting effect");
@@ -138,6 +155,7 @@ internal partial class Notch
             Assert(Every(n=>n.outgoing.Child!=null&&!n.outgoing.IsHitTestVisible),"Codex to weather has a non-interactive fade layer");
             await Task.Delay(55);
             Assert(outgoing.Opacity<1&&page.Opacity<1,"Old and new text have separate opacity curves");
+            Assert(outgoing.Opacity+page.Opacity>.46,"Text crossfade avoids an almost blank frame");
             Each(n=>n.Music(song));
             await Task.Delay(290);
             Assert(Every(n=>n.outgoing.Child==null&&n.page.Opacity==1&&n.currentOutline==n.end),"Interrupted switch releases layers and settles");
@@ -150,6 +168,9 @@ internal partial class Notch
             var apex=samples.Max(x=>x.Height);
             Assert(apex>end.Height&&apex<=end.Height+8.01&&samples.Count(x=>x.Height==apex)==1,"No clipped plateau on the spring");
             Assert(horizontal.Speed(0)==0&&vertical.Speed(0)==0&&vertical.Speed(1)==0,"Resting spring starts and ends with zero speed");
+            var longFall=new SpringAxis(352,43,322,.568,4.35,0);
+            double worstStep=Enumerable.Range(1,66).Max(i=>Math.Abs(longFall.At(i/66d)-longFall.At((i-1)/66d)));
+            Assert(worstStep<15.5,$"Long collapse spreads travel across frames. Largest uniform step={worstStep:F2}");
             for(int i=0;i<30;i++){await Task.Delay(14);over|=currentOutline.Height>end.Height+.05;}
             Assert(over&&currentOutline==end,"Small overshoot settles to exact home size");
             bool under=false;Collapse();

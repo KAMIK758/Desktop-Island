@@ -149,7 +149,17 @@ internal partial class Notch
         }
         Render(idle);
         Each(n=>{n.Music(music);n.Draw(false);});
-        Check(peers.All(NoLogo),"Music cover retains its own slot");
+        Check(peers.All(n=>{
+            n.UpdateLayout();
+            var icons=Items(n.page).OfType<Button>().Where(b=>b.Tag is "AppShortcut")
+                .OrderBy(b=>b.TranslatePoint(new Point(),n.shell).X).ToArray();
+            return icons.Length==2&&System.Windows.Automation.AutomationProperties.GetName(icons[0])=="打开播放应用"&&
+                System.Windows.Automation.AutomationProperties.GetName(icons[1])=="打开 ChatGPT"&&
+                FullQuota(n,idle.Quota)&&Has(n,music.Title);
+        }),"Cover remains on the left, with ChatGPT and a full quota to its right");
+        prefs.MusicQuota=false;Render(idle);
+        Check(peers.All(n=>NoLogo(n)&&Has(n,music.Title)&&!Has(n,idle.Quota)),"Music-only setting leaves cover on its own");
+        prefs.MusicQuota=true;Render(idle);
         var player=page.Child;
         RefreshGreeting(clock);
         Check(player==page.Child&&peers.All(n=>Has(n,music.Title)&&!Has(n,greeting)),"Hourly change never interrupts music");

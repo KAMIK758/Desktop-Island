@@ -92,8 +92,8 @@ internal partial class Notch
     {
         if(media==null)return Stack(Text("未连接音乐播放器",16,White,true),MarginOf(Text("在 QQ 音乐播放歌曲，并开启系统媒体控制。",13,Grey),0,8,0,12));
         var m=media;
-        var p=Stack(Split(Row(Cover(media,53),Space(13),Stack(Text(m.Title,18,White,true,235),Space(0,4),
-            Text(m.Artist.Length==0?(m.Playing?"正在播放":"已暂停"):m.Artist,13,Grey,false,235))),Wave(m.Playing)));
+        var p=Stack(Split(Row(SongPart(Part.Cover,Cover(media,53)),Space(13),Stack(SongPart(Part.Title,Text(m.Title,18,White,true,235)),Space(0,4),
+            Text(m.Artist.Length==0?(m.Playing?"正在播放":"已暂停"):m.Artist,13,Grey,false,235))),SongPart(Part.Wave,Wave(m.Playing))));
         if(m.Duration.TotalSeconds>0){
             p.Children.Add(MarginOf(TimelineBar(m,false),0,8,0,1));
             positionText=Text("",11,Grey);
@@ -212,7 +212,7 @@ internal partial class Notch
     FrameworkElement SettingsPage()
     {
         Grid Option(string label,string value,Action click,bool active=false){
-            var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label);
+            var b=Btn(Text(value,12,active?Mint:White,false,175),click,active?Selection:Muted,label,height:28);
             return MarginOf(Split(Text(label,13),b),0,1,0,3);
         }
         var levels=new[]{"柔和","明亮","醒目"};
@@ -227,6 +227,7 @@ internal partial class Notch
             Option("常态与悬停外形",prefs.Floating?"胶囊刘海":"瀑布刘海",()=>{prefs.Floating=!prefs.Floating;Save();Each(n=>n.Draw());},true),
             MarginOf(Split(Text("通知与任务跑马灯",13),light),0,1,0,3),
             Option("窗口最大化时",prefs.MaxSlim?"收为细条":"保留摘要",()=>{prefs.MaxSlim=!prefs.MaxSlim;Save();Each(n=>n.Draw());}),
+            Option("音乐与 Codex 共存",prefs.MusicQuota?"常态显示额度":"仅显示音乐",()=>{prefs.MusicQuota=!prefs.MusicQuota;Save();Each(n=>n.Draw());},prefs.MusicQuota),
             Option("天气位置",prefs.Place?.Label??"设置位置",()=>Go(View.Location)),
             Option("微信与 QQ 通知",prefs.MessagesEnabled?"已开启 · 查看状态":"未开启 · 去设置",()=>Go(View.Messages),prefs.MessagesEnabled),
             Option("久坐与喝水提醒",prefs.StretchEnabled||prefs.WaterEnabled?"调整间隔":"已关闭",ShowWellness,prefs.StretchEnabled||prefs.WaterEnabled),
@@ -236,7 +237,7 @@ internal partial class Notch
             Option("登录时自动启动",leader.startup,async()=>await CheckStartup(true),leader.startup=="已开启")
         );
         double scale=VisualTreeHelper.GetDpi(this).DpiScaleX;
-        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.3.0",12,Grey),0,8,0,5));
+        p.Children.Add(MarginOf(Text($"已连接 {leader.members.Count} 块屏幕   ·   本屏缩放 {scale:P0}   ·   灵动岛 1.3.1",12,Grey),0,8,0,5));
         return p;
     }
 }

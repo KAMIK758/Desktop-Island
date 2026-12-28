@@ -6,7 +6,7 @@ internal partial class Notch
     // elapsed time, independent of monitor refresh rate and dropped frames.
     readonly struct SpringAxis
     {
-        readonly double from,to,decay,peak,carry,carryMs,duration;
+        readonly double from,to,decay,peak,carry,carryMs,duration,ratio,blend;
 
         public SpringAxis(double from,double to,double duration,double peakFraction,
                           double overshoot,double speed){
@@ -14,7 +14,8 @@ internal partial class Notch
             double distance=Math.Abs(to-from);
             // Set damping from the desired *first* excursion. Clamping the
             // position instead would create a shelf at the point of rebound.
-            double ratio=distance<.2?0:Math.Min(.075,overshoot/distance);
+            ratio=distance<.2?0:Math.Min(.078,overshoot/distance);
+            blend=.19+.41*Ease((distance-45)/218);
             decay=ratio>0?-Math.Log(ratio):0;
             peak=duration*peakFraction;
             // Retargeting keeps the incoming tangent for a few frames, but
@@ -37,6 +38,10 @@ internal partial class Notch
                 double x=ms/peak;
                 var (sin,cos)=Math.SinCos(Math.PI*x);
                 rest=Math.Exp(-decay*x)*(cos+decay/Math.PI*sin);
+                // Long collapses otherwise cross most of the screen in just
+                // a handful of frames. Spread travel across the first arc,
+                // preserving its endpoint and zero tangent at the single apex.
+                if(x<1)rest+=(1-(1+ratio)*Ease(x)-rest)*blend;
                 if(t>.70)rest*=1-Ease((t-.70)/.30);
             }
             double r=Math.Max(0,1-ms/carryMs);
@@ -66,13 +71,18 @@ internal partial class Notch
         bool grow=next.Height>from.Height;
         // Opening spreads first. On dismissal the lower edge draws up
         // a little before the sides follow it in.
-        motionMs=reveal?(next.Visible==0?145:195):
-            stretch?(grow?342:292):dx>=18?248:190;
-        double bounceX=reveal?0:Math.Min(dx*(stretch?.037:.022),4.8);
-        double bounceY=stretch?(grow?Math.Min(8,dy*.058):
-            Math.Min(Math.Min(4.4,next.Height*.095),dy*.049)):0;
-        horizontal=new(from.Width,next.Width,motionMs,stretch?(grow?.525:.645):.59,bounceX,reveal?0:vx);
-        vertical=new(from.Height,next.Height,motionMs,grow?.59:.54,bounceY,reveal?0:vy);
+        // A short hover and a full panel should feel connected, with the
+        // same fast take-off and more settling time for a longer journey.
+        double travel=Math.Sqrt(Math.Clamp(dy/260d,0,1));
+        motionMs=reveal?(next.Visible==0?155:218):
+            stretch?(int)Math.Round(grow?285+78*travel:256+66*travel):
+            (int)Math.Round(182+73*Math.Sqrt(Math.Clamp(dx/190d,0,1)));
+        double bounceX=reveal?0:Math.Min(dx*(stretch?.045:.029),5.1);
+        double bounceY=stretch?(grow?Math.Min(7.9,dy*.067):
+            Math.Min(Math.Min(4.35,next.Height*.102),dy*.055)):0;
+        if(reveal&&next.Visible==1)bounceY=Math.Min(2.7,dy*.034);
+        horizontal=new(from.Width,next.Width,motionMs,stretch?(grow?.525:.645):.575,bounceX,vx);
+        vertical=new(from.Height,next.Height,motionMs,grow?.605:.568,bounceY,vy);
     }
     Outline SampleOutline(double t){
         if(t<=0)return start;

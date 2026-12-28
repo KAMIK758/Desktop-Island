@@ -67,7 +67,7 @@ internal partial class Notch
         if(leader==this)InitRoutes();
         shell.Children.Add(content);shell.Children.Add(WaitingMarker);content.Children.Add(page);content.Children.Add(notices);
         content.HorizontalAlignment=HorizontalAlignment.Center;content.VerticalAlignment=VerticalAlignment.Top;
-        frame.SizeChanged+=(_,_)=>PaintOutline((double)GetValue(PhaseProperty));
+        frame.SizeChanged+=(_,_)=>PaintOutline(sampledPhase);
         SetupHover();
         shell.PreviewMouseLeftButtonDown+=(_,_)=>{
             // A file hover opens a drop target without taking focus. A later click
@@ -99,6 +99,7 @@ internal partial class Notch
         pendingMask=PendingMask;
         if(!reuse)ResetHourlyView();
         if(shape==Shape.Hidden){
+            songParts.Clear();
             // Keep the existing compact content while it recedes, without retaining alerts.
             notices.Child=null;
             if(prev is not (Shape.Hidden or Shape.Compact or Shape.Peek))page.Child=null;
@@ -106,6 +107,8 @@ internal partial class Notch
         }
         if(!reuse){
             StopBreathing();
+            musicQuotaText=null;musicLogo=null;
+            songParts.Clear();
             clocks.Clear();
             ReleaseSeek();
             progressFill=null;positionText=null;timeText=null;taskRows=null;taskDetails=null;
@@ -195,7 +198,8 @@ internal partial class Notch
         if(this==leader&&s.Working&&!agent.Working)logic.WorkStarted();
         agent=s;
         if(SummaryVisible||(!opened&&!peek&&mode!=Mode.Music))Draw();
-        else SyncLight(); // Music and unrelated panels still reflect work without rebuilding controls.
+        else if(shape==Shape.Compact&&mode==Mode.Music)UpdateMusicQuota();
+        else SyncLight();
     }
     void Tick()
     {
@@ -293,11 +297,44 @@ internal partial class Notch
         Each(n=>{if(n.shape==Shape.Compact&&n.ShowGreeting)n.Draw();});
     }
     static FrameworkElement CompactDivider()=>MarginOf(new Border{Width=1,Background=Line,Height=16},11,0,11);
+    double CompactExtras=>(logic.Quiet?30:logic.Pending.Count switch { 2=>58,1=>32,_=>0 })+(shelf.Files.Count>0?57:0);
+    TextBlock? musicQuotaText;
+    Image? musicLogo;
+    bool ShowMusicQuota=>prefs.MusicQuota&&agent.Running&&agent.Connected&&Quota.EndsWith('%');
+    StackPanel MusicSummary(){
+        // Reserve the two shortcuts, wave and quota before allocating the song.
+        // With no trustworthy quota source, keep the original music-only layout.
+        var tail=Row(Space(CompactExtras>80?7:12),SongPart(Part.Wave,Wave()));
+        if(ShowMusicQuota){
+            var logo=ChatGptIcon();
+            musicLogo=(Image)logo.Content;
+            musicQuotaText=QuotaText(true);
+            tail.Children.Add(CompactExtras>80?MarginOf(new Border{Width=1,Height=16,Background=Line},6,0,6):CompactDivider());
+            tail.Children.Add(logo);
+            tail.Children.Add(Space(6));tail.Children.Add(musicQuotaText);
+        }
+        var summary=Split(SongPart(Part.Title,Text(media!.Title,13.5,White,true,180)),tail);
+        summary.MaxWidth=Width-2*Shoulder-32-34-CompactExtras-7;
+        return Row(SongPart(Part.Cover,Cover(media,23)),Space(11),summary);
+    }
+    void UpdateMusicQuota(){
+        if(ShowMusicQuota!=(musicQuotaText!=null)){Draw();return;}
+        // A new percentage must not reset the wave, interrupt a click or
+        // change the lifetime of the music session. Only remeasure on text changes.
+        if(musicLogo!=null&&agent.Working&&breathingLogo==null)BindBreathing(musicLogo);
+        if(musicQuotaText!=null&&musicQuotaText.Text!=Quota){
+            musicQuotaText.Text=Quota;
+            musicQuotaText.Foreground=QuotaInk(Quota,false);
+            var panel=page.Child!;
+            panel.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            Resize(Math.Max(panel.DesiredSize.Width,124),panel.DesiredSize.Height+content.Margin.Top+content.Margin.Bottom,true);
+        }else SyncLight();
+    }
     FrameworkElement Compact()
     {
         StackPanel row;
         if(mode==Mode.Music)
-            row=Row(Cover(media,23),Space(11),Text(media!.Title,13.5,White,true,180),Space(14),Wave());
+            row=MusicSummary();
         else if(mode==Mode.Codex){
             var task=ShowGreeting?leader.greeting:(agent.NeedsInput?"等你操作 · ":"")+TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
             // Give the selected period its natural width. Only the task title
@@ -311,8 +348,7 @@ internal partial class Notch
                 taskLabel.MaxWidth=170;
             }
             var summary=Split(taskLabel,Row(CompactDivider(),QuotaText(true)));
-            double extra=(logic.Quiet?30:logic.Pending.Count switch { 2=>58,1=>32,_=>0 })+(shelf.Files.Count>0?57:0);
-            summary.MaxWidth=Width-2*Shoulder-32-25-extra-6;
+            summary.MaxWidth=Width-2*Shoulder-32-25-CompactExtras-6;
             row=Row(ChatGptIcon(),Space(9),summary);
         }else{
             row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));

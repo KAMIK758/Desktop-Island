@@ -55,10 +55,9 @@ internal partial class Notch
         if(Animate&&previewBody!=null){
             var shift=new TranslateTransform();
             previewBody.RenderTransform=shift;
-            var duration=TimeSpan.FromMilliseconds(155);
-            shift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(-direction*9,0,duration){
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
-            previewBody.BeginAnimation(OpacityProperty,new DoubleAnimation(.38,1,duration){FillBehavior=FillBehavior.Stop});
+            shift.BeginAnimation(TranslateTransform.YProperty,SettleOffset(-direction*9,182));
+            previewBody.BeginAnimation(OpacityProperty,new DoubleAnimation(.48,1,TimeSpan.FromMilliseconds(132)){
+                EasingFunction=new SineEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
         }
         return true;
     }
@@ -81,8 +80,8 @@ internal partial class Notch
             var overview=Stack();
             if(mode==Mode.Music){
                 var artist=string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist;
-                overview.Children.Add(Split(Row(Cover(media,38),Space(12),Stack(Text(media.Title,14,White,true,252),
-                    Space(0,3),Text(artist,12,Grey,false,252))),Wave()));
+                overview.Children.Add(Split(Row(SongPart(Part.Cover,Cover(media,38)),Space(12),Stack(SongPart(Part.Title,Text(media.Title,14,White,true,252)),
+                    Space(0,3),Text(artist,12,Grey,false,252))),SongPart(Part.Wave,Wave())));
                 if(media.Duration>TimeSpan.Zero)overview.Children.Add(MarginOf(TimelineBar(media,true),0,5));
                 else overview.Children.Add(Divider());
             }

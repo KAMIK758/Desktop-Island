@@ -24,10 +24,13 @@ static partial class Integration
         var city=((Array)assembly.GetType("Island.WeatherService")!.GetField("Popular")!.GetValue(null)!).GetValue(0)!;
         Set("Place",city);Set("Cached",New("Reading",city,DateTimeOffset.Now,2,18,true));
         Call(win,"InstallHourlyFixture");
-        Put("agent",New("CodexState",true,"本周剩余 72%","本周剩余 72% · 周五 18:00 重置","正在执行",new[]{"整理装配图纸与明细表"},true));
+        var state=New("CodexState",true,"5 小时剩余 86%","5 小时剩余 86% · 18:00 重置","正在执行",new[]{"整理装配图纸与明细表"},true);
+        state.GetType().GetProperty("WeekQuota",Access)!.SetValue(state,"本周剩余 72%");
+        Put("agent",state);
+        Put("media",New("MediaInfo","远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null));
         var home=Enum.Parse(assembly.GetType("Island.View")!,"Home");
         void Preview(){Put("peek",true);Call(win,"Draw",true,false);}
-        const int w=448,h=410;
+        const int w=448,h=522;
         var view=new Rect((win.ActualWidth-w)/2,0,w,h);
         var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen()){
@@ -55,13 +58,13 @@ static partial class Integration
                 int prev=0;
                 while(sw.ElapsedMilliseconds<415){
                     int stamp=(int)sw.ElapsedMilliseconds;
-                    if(stamp-prev>=15){
+                    if(stamp-prev>=10){
                         if(prev!=0)delays[^1]=stamp-prev;
                         prev=stamp;
                         heights.Add(Height());
                         Hold(17);
                     }
-                    await Task.Delay(3);
+                    await Task.Delay(2);
                 }
                 delays[^1]=hold;
                 double beyond=target>initial?heights.Max()-target:target-heights.Min();

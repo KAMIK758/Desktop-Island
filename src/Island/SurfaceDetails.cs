@@ -10,14 +10,24 @@ namespace Island;
 
 internal partial class Notch
 {
-    // The shadow is cast by the simple outline, not by the text or animated rim.
-    // It has no hit area; the original mask still decides clicks and file drops.
-    readonly Path Glass=new(){Fill=Ink,IsHitTestVisible=false,Visibility=Visibility.Collapsed,
+    // One retained drawing per edge. Replacing Shape.Data would invalidate
+    // Measure on every frame, even though the outer layout never changes.
+    sealed class EdgeDrawing : FrameworkElement
+    {
+        readonly GeometryDrawing drawing;
+        public EdgeDrawing(Brush? fill,Pen? pen){
+            if(pen?.CanFreeze==true)pen.Freeze();
+            drawing=new(fill,pen,Geometry.Empty);
+            IsHitTestVisible=false;Visibility=Visibility.Collapsed;
+        }
+        public Geometry Data {set=>drawing.Geometry=value;}
+        protected override void OnRender(DrawingContext context)=>context.DrawDrawing(drawing);
+    }
+    readonly EdgeDrawing Glass=new(Ink,null){
         Effect=new DropShadowEffect{Color=Colors.Black,BlurRadius=8,ShadowDepth=2,Direction=270,Opacity=.27,RenderingBias=RenderingBias.Performance}};
-    readonly Path glimmer=new(){IsHitTestVisible=false,StrokeThickness=1.5,
-        Stroke=new LinearGradientBrush(new GradientStopCollection{
+    readonly EdgeDrawing glimmer=new(null,new Pen(new LinearGradientBrush(new GradientStopCollection{
             new(Color.FromArgb(66,244,249,255),0),new(Color.FromArgb(24,213,230,255),.22),
-            new(Color.FromArgb(10,194,202,221),.76),new(Color.FromArgb(27,237,244,255),1)},78)};
+            new(Color.FromArgb(10,194,202,221),.76),new(Color.FromArgb(27,237,244,255),1)},78),1.5));
     void StyleCapsule(Geometry outline,double amount,double alpha,double height){
         bool visible=amount>.01&&height>=11&&alpha>.01&&!SystemParameters.HighContrast;
         Glass.Visibility=glimmer.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
@@ -55,7 +65,6 @@ internal partial class Notch
             var item=new DoubleAnimation(low,high,TimeSpan.FromMilliseconds(ms)){
                 AutoReverse=reverse,RepeatBehavior=RepeatBehavior.Forever,BeginTime=TimeSpan.FromMilliseconds(-offset)};
             if(reverse)item.EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut};
-            Timeline.SetDesiredFrameRate(item,30);
             motions.Add((target,property,item));
         }
         if(reading.Code<=2){

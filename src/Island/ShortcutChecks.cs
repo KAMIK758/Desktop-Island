@@ -53,6 +53,7 @@ internal partial class Notch
             Press(null,"Expanded ChatGPT");
             n.Collapse();
             n.Music(song with{SourceAppId=qq});
+            Press(null,"Compact music quota");
             var old=Press(qq,"Compact cover");
             n.Music(song with{SourceAppId=appId});
             int previous=calls.Count;

@@ -23,7 +23,6 @@ internal partial class Notch
             BeginTime=TimeSpan.FromMilliseconds(-(Now%2900)),
             AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever
         };
-        Timeline.SetDesiredFrameRate(pulse,60);
         logo.BeginAnimation(OpacityProperty,pulse);
         logo.Unloaded+=(_,_)=>{if(breathingLogo==logo)StopBreathing();};
     }
@@ -35,6 +34,7 @@ internal partial class Notch
         IsHitTestVisible=false,Focusable=false,Visibility=Visibility.Collapsed
     };
     Mode lastMode;
+    string? lastSong;
     View lastView;
     HoverView lastHover;
     int fadeId;
@@ -42,6 +42,7 @@ internal partial class Notch
     readonly TranslateTransform exitOffset=new();
     void StopContentFade(){
         ++fadeId;
+        ReleaseSongLinks();
         outgoing.BeginAnimation(OpacityProperty,null);
         page.BeginAnimation(OpacityProperty,null);
         pageOffset.BeginAnimation(TranslateTransform.YProperty,null);
@@ -54,42 +55,55 @@ internal partial class Notch
             s==Shape.Compact||s==Shape.Peek&&hover==HoverView.Overview||s==Shape.Panel&&v==View.Home;
         bool wasSummary=Overview(previous,lastView,lastHover);
         bool willSummarize=Overview(shape,view,hoverView);
-        bool swapping=previous==shape&&wasSummary&&willSummarize&&lastMode!=mode;
+        bool continuing=lastMode==Mode.Music&&mode==Mode.Music&&lastSong==media?.Title;
+        bool newSong=shape==Shape.Compact&&mode==Mode.Music&&lastSong!=media?.Title;
+        lastSong=mode==Mode.Music?media?.Title:null;
+        bool swapping=previous==shape&&wasSummary&&willSummarize&&(lastMode!=mode||newSong);
         bool resizing=previous!=shape&&willSummarize&&(wasSummary||previous==Shape.Bar);
         lastMode=mode;lastView=view;lastHover=hoverView;
         bool fade=(swapping||resizing)&&!logic.Alerts&&notices.Child==null&&
             motion&&Animate&&page.IsLoaded&&frame.Visibility==Visibility.Visible;
+        // When the pointer reverses mid-fade, carry over the visible fraction
+        // instead of starting another fade from an almost invisible page.
         var oldAlpha=page.Opacity;
+        double returned=outgoing.Child==null?0:Math.Min(1-oldAlpha,outgoing.Opacity);
         var origin=fade&&page.Child!=null?page.TranslatePoint(new Point(),shell):default;
+        var sources=fade&&resizing&&wasSummary&&continuing?CaptureSong():null;
         if(outgoing.Child!=null||page.HasAnimatedProperties)StopContentFade();
         if(!fade)return;
         int id=++fadeId;
         bool opening=shape==Shape.Panel||shape==Shape.Peek&&previous!=Shape.Panel;
-        int duration=swapping?195:opening?183:155;
+        int duration=swapping?174:opening?186:158;
         if(wasSummary&&page.Child is {} child&&page.ActualWidth>0){
             outgoing.Margin=new Thickness(0,Math.Max(0,origin.Y),0,0);
             outgoing.Width=page.ActualWidth;outgoing.Height=page.ActualHeight;
             page.Child=null;
             outgoing.Child=child;outgoing.Visibility=Visibility.Visible;
-            var fadeOut=new DoubleAnimation(oldAlpha,0,TimeSpan.FromMilliseconds(swapping?88:64)){
+            var fadeOut=new DoubleAnimation(oldAlpha,0,TimeSpan.FromMilliseconds(swapping?102:90)){
                 EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}
             };
             outgoing.BeginAnimation(OpacityProperty,fadeOut);
-            if(resizing)exitOffset.BeginAnimation(TranslateTransform.YProperty,
+            if(resizing&&sources==null)exitOffset.BeginAnimation(TranslateTransform.YProperty,
                 new DoubleAnimation(0,opening?3:-5,TimeSpan.FromMilliseconds(100)){
                     EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});
         }
-        // Let the silhouette lead. Keep text at its native DPI; only translate
-        // it by a few DIPs and arrive at its exact layout position.
+        // The two curves overlap through their midpoint. Text stays at
+        // its native DPI while the first few pixels follow the moving edge.
         var fadeIn=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
-        fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,TimeSpan.Zero));
-        if(resizing)fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,TimeSpan.FromMilliseconds(39)));
-        fadeIn.KeyFrames.Add(new LinearDoubleKeyFrame(swapping?.08:.045,TimeSpan.FromMilliseconds(swapping?64:56)));
-        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(duration),new KeySpline(.21,.15,.2,1)));
+        fadeIn.KeyFrames.Add(new DiscreteDoubleKeyFrame(returned,TimeSpan.Zero));
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(returned+(1-returned)*.38,
+            TimeSpan.FromMilliseconds(swapping?55:49),new KeySpline(.4,0,.75,.6)));
+        fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,TimeSpan.FromMilliseconds(duration),new KeySpline(.23,.56,.34,1)));
         fadeIn.Completed+=(_,_)=>{if(fadeId==id)StopContentFade();};
         page.BeginAnimation(OpacityProperty,fadeIn);
-        if(resizing)pageOffset.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(opening?-6:4,0,TimeSpan.FromMilliseconds(duration)){
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+        if(sources!=null)LinkSong(sources,duration);
+        else if(resizing)pageOffset.BeginAnimation(TranslateTransform.YProperty,SettleOffset(opening?-6:4,duration));
+    }
+    static DoubleAnimationUsingKeyFrames SettleOffset(double distance,int ms){
+        var move=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+        move.KeyFrames.Add(new DiscreteDoubleKeyFrame(distance,TimeSpan.Zero));
+        move.KeyFrames.Add(new SplineDoubleKeyFrame(-distance*.085,TimeSpan.FromMilliseconds(ms*.66),new KeySpline(.25,.32,.27,1)));
+        move.KeyFrames.Add(new SplineDoubleKeyFrame(0,TimeSpan.FromMilliseconds(ms),new KeySpline(.33,0,.32,1)));
+        return move;
     }
 }

@@ -93,8 +93,7 @@ internal partial class Notch
         var duration=TimeSpan.FromMilliseconds(172);
         detail.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,duration){
             EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});
-        shift.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(-6,0,duration){
-            EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+        shift.BeginAnimation(TranslateTransform.YProperty,SettleOffset(-6,172));
     }
 
     FrameworkElement ForecastOnHover(FrameworkElement summary,Reading weatherNow){

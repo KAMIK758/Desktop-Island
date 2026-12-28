@@ -59,6 +59,9 @@ internal partial class Notch
         Preferences ReadBack(Preferences src)=>System.Text.Json.JsonSerializer.Deserialize<Preferences>(System.Text.Json.JsonSerializer.Serialize(src))!;
         var local=new Preferences();
         Expect(!local.SmartDisplays,"Full notices on every screen by default");
+        Expect(local.MusicQuota&&System.Text.Json.JsonSerializer.Deserialize<Preferences>("{}")!.MusicQuota,"Music coexistence is enabled for new and existing profiles");
+        local.MusicQuota=false;
+        Expect(!ReadBack(local).MusicQuota,"Music quota opt-out survives a JSON round trip");
         local.SmartDisplays=true;
         var countdown=new Countdown();
         countdown.Start(TimeSpan.FromMinutes(8),clock);
@@ -271,6 +274,18 @@ internal partial class Notch
         Each(n=>n.Agent(example with{Quota="上次 · 5 小时剩余 99.9%",Titles=[new string('宽',72)],Status="正在执行",Activities=[new("正在执行",time.AddMinutes(-2))]}));
         Redraw();
         Expect(members.All(n=>n.shell.ActualWidth<=n.Width+1&&n.content.ActualWidth<=n.shell.ActualWidth+1),"Long task, two unread apps, quota, elapsed clock and file count fit compact mode");
+        foreach(bool floating in new[]{true,false}){
+            prefs.Floating=floating;
+            Each(n=>n.Music(music with{Playing=true,Title=new string('歌',90)}));Redraw();
+            foreach(var n in members){
+                var title=TestTree(n.page).OfType<TextBlock>().Single(t=>t.Text==n.media!.Title);
+                var quota=n.musicQuotaText!;
+                Expect(title.ActualWidth>=36&&quota.ActualWidth>=quota.DesiredSize.Width-1&&n.shell.ActualWidth<=n.Width+1&&
+                    n.content.ActualWidth<=n.shell.ActualWidth+1&&Has(n.page,"上次 · 5 小时剩余 99.9%")&&quota.Foreground==Grey,
+                    $"Long song with full stale quota, two unread apps and shelf {floating} @ {VisualTreeHelper.GetDpi(n).PixelsPerInchX} dpi, title space {title.ActualWidth:F1}");
+            }
+        }
+        Each(n=>n.Music(null));
         shelf.Files.Clear();logic.Clear();
         prefs.Floating=true;
         Each(n=>n.Agent(sample with{Titles=["整理装配图纸"],Activities=[new("正在执行",time.AddMinutes(-2))]}));

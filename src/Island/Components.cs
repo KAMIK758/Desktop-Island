@@ -99,8 +99,11 @@ internal partial class Notch
             if(play&&Animate){
                 var scale=new ScaleTransform();
                 bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=scale;
-                var a=new DoubleAnimation(4/bar.Height,1,TimeSpan.FromMilliseconds(new[]{310,230,380,240,290}[i])){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,BeginTime=TimeSpan.FromMilliseconds(i*60)};
-                Timeline.SetDesiredFrameRate(a,30);
+                int span=new[]{310,230,380,240,290}[i];
+                var a=new DoubleAnimation(4/bar.Height,1,TimeSpan.FromMilliseconds(span)){
+                    EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},
+                    AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,
+                    BeginTime=TimeSpan.FromMilliseconds(-((Now+i*61)%(span*2)))};
                 bar.Loaded+=(_,_)=>scale.BeginAnimation(ScaleTransform.ScaleYProperty,a);
                 bar.Unloaded+=(_,_)=>scale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
             }
@@ -119,7 +122,7 @@ internal partial class Notch
         mark.Freeze();
         return mark;
     }
-    FrameworkElement ChatGptIcon()
+    Button ChatGptIcon()
     {
         var logo=new Image{Source=ChatGptMark,Width=16,Height=16,VerticalAlignment=VerticalAlignment.Center,
             SnapsToDevicePixels=true,IsHitTestVisible=false};
@@ -138,7 +141,6 @@ internal partial class Notch
         grid.Children.Add(arc);
         if(Animate){
             var a=new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(1150)){RepeatBehavior=RepeatBehavior.Forever};
-            Timeline.SetDesiredFrameRate(a,24);
             grid.Loaded+=(_,_)=>rot.BeginAnimation(RotateTransform.AngleProperty,a);
             grid.Unloaded+=(_,_)=>rot.BeginAnimation(RotateTransform.AngleProperty,null);
         }

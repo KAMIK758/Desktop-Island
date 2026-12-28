@@ -72,6 +72,7 @@ internal partial class Notch
         double h=value.Height,u=value.Round;
         double y=CapsuleGap*u;
         lift.Y=y;
+        if(songLinks.Count>0)MoveSong(f);
         frame.Opacity=value.Visible;
         if(end.Height>0&&glint.Kind!=LightKind.Off){
             double sx=(value.Width-2*Shoulder)/(end.Width-2*Shoulder);
@@ -114,7 +115,8 @@ internal partial class Notch
         bool run=motion&&Animate&&from.Width>0&&from!=next;
         double vx=horizontal.Speed(sampledPhase),vy=vertical.Speed(sampledPhase);
         int id=++motionId;
-        BeginAnimation(PhaseProperty,null);
+        // Retarget the live clock in one operation. Removing it first
+        // would briefly paint its *old* destination on a rapid reversal.
         start=from;end=next;
         frame.IsHitTestVisible=!hidden;
         if(!hidden){
@@ -123,22 +125,23 @@ internal partial class Notch
         }
         content.BeginAnimation(OpacityProperty,null);
         if(!run){
+            BeginAnimation(PhaseProperty,null);
             PaintOutline(1);frame.Visibility=hidden?Visibility.Collapsed:Visibility.Visible;
             if(hidden)page.Child=null;
             return;
         }
         PlanMotion(from,next,vx,vy);
-        PaintOutline(0);
         var phase=new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(motionMs)){
             FillBehavior=FillBehavior.Stop};
         phase.Completed+=(_,_)=>{
             if(id!=motionId||closing)return;
             start=end;
             BeginAnimation(PhaseProperty,null);
-            PaintOutline(1);
+            if(sampledPhase!=1)PaintOutline(1);
             if(hidden){frame.Visibility=Visibility.Collapsed;page.Child=null;}
         };
-        BeginAnimation(PhaseProperty,phase);
+        BeginAnimation(PhaseProperty,phase,HandoffBehavior.SnapshotAndReplace);
+        PaintOutline(0);
         if(!hidden&&outgoing.Child==null&&from.Visible<.99)
             content.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(145)){
                 EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},FillBehavior=FillBehavior.Stop});

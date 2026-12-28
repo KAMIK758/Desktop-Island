@@ -64,7 +64,6 @@ internal sealed class UnreadLight : FrameworkElement
             Key(start,0);Key(start+250,1);Key(start+950,1);Key(start+1530,0);
         }
         Key(Logic.CompletionMs,0);
-        Timeline.SetDesiredFrameRate(frames,30);
         return frames;
     }
     int level;
@@ -243,7 +242,6 @@ internal sealed class UnreadLight : FrameworkElement
                 Duration=TimeSpan.FromSeconds(seconds),AutoReverse=!capsule,
                 RepeatBehavior=RepeatBehavior.Forever
             };
-            Timeline.SetDesiredFrameRate(slide,40);
             sweepClock=slide.CreateClock();
             focalPoint.ApplyAnimationClock(MatrixTransform.MatrixProperty,sweepClock);
         }else{

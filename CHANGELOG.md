@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.3.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.1) · 音乐与 Codex 同屏
+
+- 听歌时可在封面和声波旁查看有效任务额度，支持独立跳转。
+- 调整开合动画的刷新节奏，以及连续切换时的过渡。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.3.1) · [与 v1.3.0 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.3.0...v1.3.1)
+
 ## [v1.3.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.0) · 多屏提醒与通知回看
 
 - 增加可选的智能双屏提醒，默认关闭。启用后，消息正文跟随指针所在屏幕。
