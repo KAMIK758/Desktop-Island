@@ -120,6 +120,8 @@ internal static class Synthetic
         app.Replied += _ => replied++;
         Assert(!app.Read(null,now).Running,"process absent");
         var active = app.Read(start,now);
+        Assert(active.QuotaReset?.ToUnixTimeSeconds()==s+3600&&active.WeekReset?.ToUnixTimeSeconds()==s+5000,"two absolute reset clocks routed to UI");
+        Assert(active.Activities.Length==1&&active.Activities[0].Started?.ToUnixTimeSeconds()==snap.Rows[0].Started,"elapsed time starts at observed turn");
         Assert(active.Connected && active.Titles.Length==1 && active.Status=="正在执行" && active.Quota==fiveOnly &&
             active.WeekQuota=="本周剩余 72%","live task with both periods");
         Sql("thread_history_1",$$"""
@@ -205,6 +207,10 @@ internal static class Synthetic
                      request with{GoalId="g",GoalUpdatedMs=ms,GoalState="complete"}})
             Assert(Observe(passive).Status!=CodexState.InputStatus,"no prompt for passive, stale or ended state");
         var multiple=tracker.Observe([row,request with{Thread="alt",Name="待确认"}],start,now);
+        Assert(multiple.Activities.Select(a=>a.Status).SequenceEqual(new[]{"等待你操作","正在执行"}),"each prompt paired with its own activity");
+        var sameTitle=tracker.Observe([row with{Started=s-180},request with{Thread="alt",Started=s-75}],start,now);
+        Assert(sameTitle.Activities.Select(a=>a.Started?.ToUnixTimeSeconds()).SequenceEqual(new long?[]{s-75,s-180}),"duplicate titles retain distinct start times");
+        Assert(Observe(row with{Started=s+7000}).Activities.Single().Started==null,"never invent start time in the future");
         Assert(multiple.Status==CodexState.InputStatus && multiple.Titles.SequenceEqual(new[]{"待确认",row.Name}),
             "actionable prompt before concurrent running task");
         tracker.Clear();

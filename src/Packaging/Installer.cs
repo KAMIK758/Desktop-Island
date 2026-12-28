@@ -17,7 +17,7 @@ using System.Xml;
 
 [assembly: AssemblyTitle("灵动岛安装程序")]
 [assembly: AssemblyProduct("灵动岛")]
-[assembly: AssemblyVersion("1.2.12.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 internal static class Installer
 {
@@ -357,7 +357,7 @@ internal sealed class InstallerWindow : Form
             UpdateActions();
             if (!deleting && Installer.IslandRunning())
             {
-                MessageBox.Show(this, "请先在任务栏托盘右键灵动岛，选择“退出灵动岛”，再点击安装或升级。\n未完成的倒计时及暂存列表会随退出结束，原文件不受影响。",
+                MessageBox.Show(this, "请先在任务栏托盘右键灵动岛，选择“退出灵动岛”，再点击安装或升级。\n退出会清空暂存和最近通知。1.2 及更早版本的倒计时也会结束，原文件不受影响。",
                     Installer.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }

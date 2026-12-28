@@ -86,7 +86,7 @@ internal partial class Notch
             if(CanTakeFiles(e)&&e.Data.GetData(DataFormats.FileDrop) is string[] {Length:>0} files){
                 shelf.Add(files);
                 e.Effects=DragDropEffects.Copy;
-                opened=true;peek=false;Go(View.Shelf);
+                opened=true;peek=false;Go(View.Shelf);RefreshShelf();
             }
         }catch{Notify("文件暂存失败","",1);}
         finally{FinishFileHover(e.Effects==DragDropEffects.Copy);}

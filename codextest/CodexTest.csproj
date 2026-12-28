@@ -5,5 +5,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../src/Island/Codex*.cs"/></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../src/Island/CodexMetadata.cs"/>
+    <Compile Include="../src/Island/CodexSource.cs"/>
+    <Compile Include="../src/Island/CodexQuota.cs"/>
+  </ItemGroup>
 </Project>

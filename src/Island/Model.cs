@@ -5,7 +5,7 @@ using Windows.Devices.Geolocation;
 
 namespace Island;
 
-internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player, Messages, Wellness }
+internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player, Messages, Wellness, History, QuietHours }
 internal enum Mode { Weather, Codex, Music }
 internal enum Desktop { Normal, Slim, Full, Moving }
 internal enum Shape { Hidden, Bar, Compact, Peek, Panel, Alerts }
@@ -30,6 +30,18 @@ internal sealed record Reading(Place Place,DateTimeOffset Time,int Code,int Degr
 internal sealed class Preferences
 {
     public bool Dnd {get;set;}
+    public bool SmartDisplays {get;set;}
+    public DateTimeOffset? QuietUntil {get;set;}
+    public TimerSnapshot? SavedTimer {get;set;}
+    public void SetQuiet(bool enabled,int minutes,DateTimeOffset now){
+        Dnd=enabled;
+        QuietUntil=enabled&&minutes is 15 or 30 or 60?now.AddMinutes(minutes):null;
+    }
+    public bool EndQuietIfDue(DateTimeOffset now){
+        if(QuietUntil==null||now<QuietUntil&&Dnd)return false;
+        QuietUntil=null;Dnd=false;
+        return true;
+    }
     public bool Body {get;set;}=true;
     public bool MessagesEnabled {get;set;}
     public bool Floating {get;set;}
@@ -54,10 +66,10 @@ internal sealed class Preferences
             catch { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DesktopIsland","preferences.json"); }
         }
     }
-    public static Preferences Load()
+    public static Preferences Load(string? sampleFile=null)
     {
         try {
-            var p=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(ConfigPath));
+            var p=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(sampleFile??ConfigPath));
             if(p!=null && p.Launch!=null){ p.Hotkey=Math.Clamp(p.Hotkey,0,3);
                 p.LightLevel=Math.Clamp(p.LightLevel,0,2);
                 p.StretchMinutes=Math.Clamp(p.StretchMinutes,5,180);
@@ -66,10 +78,10 @@ internal sealed class Preferences
         } catch {}
         return new();
     }
-    public bool Save()
+    public bool Save(string? sampleFile=null)
     {
         try {
-            var path=ConfigPath;
+            var path=sampleFile??ConfigPath;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path+".new",JsonSerializer.Serialize(this));
             File.Move(path+".new",path,true);
@@ -127,11 +139,21 @@ internal sealed class WeatherService : IDisposable
     public void Dispose()=>http.Dispose();
 }
 
+internal sealed record TimerSnapshot(DateTimeOffset? End,long HeldMilliseconds);
 internal sealed class Countdown
 {
     public DateTimeOffset? End {get;private set;}
     TimeSpan held;
     public bool Active=>End.HasValue||held>TimeSpan.Zero;
+    public TimerSnapshot? Snapshot()=>Active?new(End,(long)Math.Ceiling(held.TotalMilliseconds)):null;
+    public void Restore(TimerSnapshot? saved,DateTimeOffset now){
+        Stop();
+        if(saved==null)return;
+        if(saved.End is {} end){
+            if(end>now&&end-now<=TimeSpan.FromMinutes(999)&&saved.HeldMilliseconds==0)End=end;
+        }else if(saved.HeldMilliseconds is >0 and <=999*60000)
+            held=TimeSpan.FromMilliseconds(saved.HeldMilliseconds);
+    }
     public TimeSpan Left(DateTimeOffset now)=>End.HasValue?(End>now?End.Value-now:TimeSpan.Zero):held;
     public void Start(TimeSpan duration, DateTimeOffset now){ held=default; End=now+duration; }
     public void Toggle(DateTimeOffset now){
@@ -172,6 +194,7 @@ internal sealed record ChatNotice(ChatApp App,string Title,string Body,long Unti
     public string AppName=>App==ChatApp.QQ?"QQ":"微信";
     public string Sender=>Title.StartsWith(AppName+" · ",StringComparison.Ordinal)?Title[(AppName.Length+3)..]:AppName;
 }
+internal sealed record RecentNotice(long Order,DateTimeOffset Received,string Title,string Body,LightKind Light,ChatApp? App);
 internal sealed class Logic
 {
     public bool Quiet;
@@ -182,6 +205,22 @@ internal sealed class Logic
     // A shared arrival order is independent of expiry, hover pauses and the
     // clock's resolution. Redrawing a screen cannot create a new arrival.
     long sequence,breakOrder,codexOrder;
+    readonly List<RecentNotice> recent=new();
+    public IReadOnlyList<RecentNotice> Recent=>recent;
+    public void ClearHistory()=>recent.Clear();
+    public void ForgetTasks()=>recent.RemoveAll(m=>m.Light is LightKind.Completed or LightKind.Waiting);
+    void Remember(long order,string title,string body,LightKind kind,ChatApp? app=null,bool update=false){
+        // One row per delivery. A late body enriches an existing row, and can
+        // never revive a previously cleared or evicted item.
+        var entry=new RecentNotice(order,DateTimeOffset.Now,title,body,kind,app);
+        if(update){
+            int index=recent.FindIndex(old=>old.Order==order);
+            if(index>=0)recent[index]=entry with{Received=recent[index].Received};
+            return;
+        }
+        recent.Insert(0,entry);
+        if(recent.Count>10)recent.RemoveAt(10);
+    }
     public void WorkStarted()=>codexOrder=++sequence;
     public BreakType Reminder {get;private set;}
     long breakUntil;
@@ -195,8 +234,8 @@ internal sealed class Logic
     public IReadOnlyCollection<ChatApp> Pending=>pending.Keys;
     public bool HasChats=>messages.Count>0||pending.Count>0;
     public bool Alerts=>messages.Count>0||Status!=null||TaskDone!=null||TimerDone!=null||Reminder!=BreakType.None;
-    public void ClearChats(){messages.Clear();pending.Clear();pausedAt=null;}
-    public void Clear(){ClearChats();Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=codexOrder=0;}
+    public void ClearChats(){messages.Clear();pending.Clear();pausedAt=null;recent.RemoveAll(m=>m.App.HasValue);}
+    public void Clear(){messages.Clear();pending.Clear();pausedAt=null;Status=TaskDone=TimerDone=null;Reminder=BreakType.None;CompletionUntil=codexOrder=0;}
     IEnumerable<AlertCard> Cards(){
         foreach(var message in messages)yield return new(message.Order,LightKind.Notification,Chat:message);
         if(Reminder!=BreakType.None)yield return new(breakOrder,LightKind.Wellness);
@@ -240,6 +279,14 @@ internal sealed class Logic
         // The native toast or OCR may fill an earlier placeholder. Keep that
         // event's slot and lifetime instead of stealing a newer notification.
         long order=replace?.Order??++sequence;
+        if(!demo){
+            string individual=body;
+            if(replace is {Count:>1}&&replace.LatestLength<replace.Body.Length){
+                string suffix=replace.Body[replace.LatestLength..];
+                if(body.EndsWith(suffix,StringComparison.Ordinal))individual=body[..^suffix.Length];
+            }
+            Remember(order,title,individual,LightKind.Notification,app,replace!=null);
+        }
         long until=replace?.Until??((pausedAt??now)+ChatDuration);
         // An entry with no sender is not a contact. Never merge unrelated senders or apps.
         var known=title.Contains(" · ")&&!generic;
@@ -259,13 +306,18 @@ internal sealed class Logic
         if(Quiet||kind==BreakType.None)return;
         Expire(now);
         Reminder|=kind;breakUntil=now+9000;breakOrder=++sequence;
+        Remember(breakOrder,BreakTitle(kind),"",LightKind.Wellness);
     }
+    public static string BreakTitle(BreakType due)=>due switch{
+        BreakType.Stretch=>"起身活动一下",BreakType.Water=>"休息一下，喝点水",_=>"起来走走，喝点水"
+    };
     public void DismissBreak(BreakType kind)=>Reminder&=~kind;
     public void Notify(string title,string body,int channel,long now){
         if(Quiet)return;
         Expire(now);
         if(channel==0){Chat(title,body,now);return;}
         long order=++sequence;
+        Remember(order,title,body,channel switch{3=>LightKind.Timer,4=>LightKind.Completed,5=>LightKind.Waiting,_=>LightKind.Off});
         if(channel==1)Status=new(title,body,now+2000,order,LightKind.Off);
         else if(channel==3)TimerDone=new(title,body,now+4000,order,LightKind.Timer);
         else if(channel==5){

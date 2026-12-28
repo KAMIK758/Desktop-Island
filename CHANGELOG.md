@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.3.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.0) · 多屏提醒与通知回看
+
+- 增加可选的智能双屏提醒，默认关闭。启用后，消息正文跟随指针所在屏幕。
+- 可回看最近十条提醒、右键清除单个应用的标记，并保留未结束的倒计时。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.3.0) · [与 v1.2.12 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.2.12...v1.3.0)
+
 ## [v1.2.12](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.12) · 最新通知先显示
 
 - 新卡片按各屏共享的接收顺序排列，当前事件决定光带。

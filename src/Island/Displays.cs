@@ -64,6 +64,7 @@ internal partial class Notch
             other.display=screen;
             other.AlignWindow();
         }
+        RefreshRoute();
         Each(n=>{n.Draw(false);n.Ui(n.AlignWindow);});
     }
     void AlignWindow()
@@ -133,6 +134,7 @@ internal partial class Notch
         return Desktop.Normal;
     }
     void ShowNotices(){
+        leader.RefreshRoute();
         Each(n=>{
             if(!test&&!n.opened)SetWindowPos(n.handle,-1,0,0,0,0,0x13);
             n.Draw(true,true);

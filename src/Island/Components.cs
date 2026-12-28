@@ -53,7 +53,7 @@ internal partial class Notch
             Height=32,VerticalContentAlignment=VerticalAlignment.Center,SelectionBrush=Mint};
     static Border Disc(string glyph,Brush color,Brush bg,int size=36)
         =>new(){Width=size,Height=size,CornerRadius=new(size/2),Background=bg,Child=Center(Icon(glyph,size*0.49,color)),VerticalAlignment=VerticalAlignment.Center};
-    static FrameworkElement WeatherArt(Reading? r,double size)
+    static FrameworkElement WeatherArt(Reading? r,double size,bool expanded=false)
     {
         if(r==null)return Icon("\uE9CA",size*.86,Gold);
         var c=new Canvas {Width=40,Height=40};
@@ -65,15 +65,18 @@ internal partial class Notch
             if(clear)Draw("M20,2L20,6 M20,34L20,38 M2,20L6,20 M34,20L38,20 M7,7L10,10 M30,30L33,33 M7,33L10,30 M30,10L33,7",Gold,false);
             c.Children.Add(MarginOf(new Ellipse{Width=clear?21:18,Height=clear?21:18,Fill=new LinearGradientBrush(Color.FromRgb(255,222,112),Color.FromRgb(255,151,59),90)},clear?9.5:3,clear?9.5:4));
         }else if(some)Draw(clear?"M28,5 A16,16 0 1 0 36,26 Q13,32 28,5":"M21,3 A11,11 0 1 0 28,19 Q12,22 21,3",B("#F6E6AF"));
+        Path? cloud=null;
         if(!clear){
-            var cloud=new Path{Data=Geometry.Parse("M10,26 A7,7 0 0 1 11,12 A10,10 0 0 1 31,13 A6.5,6.5 0 0 1 31,26 Z"),Fill=new LinearGradientBrush(Colors.White,Color.FromRgb(168,204,244),90)};
+            cloud=new Path{Data=Geometry.Parse("M10,26 A7,7 0 0 1 11,12 A10,10 0 0 1 31,13 A6.5,6.5 0 0 1 31,26 Z"),Fill=new LinearGradientBrush(Colors.White,Color.FromRgb(168,204,244),90)};
             if(some)cloud.RenderTransform=new TranslateTransform(0,6);else if(r.Code==3)cloud.RenderTransform=new TranslateTransform(0,3);
             c.Children.Add(cloud);
             if(r.Code is 45 or 48)Draw("M7,30L30,30M12,35L34,35",Grey,false);
             else if(r.Code>=95)Draw("M19,23 L27,23 20,30 24,30 13,40 16,32 13,32Z",Gold);
-            else if(r.Code>=51)Draw("M12,30L10,34 M21,30L18,37 M30,30L28,34",r.Code is 71 or 73 or 75 or 77 or 85 or 86?White:Blue,false,3);
+            else if(r.Code>=51&&!(expanded&&Animate&&r.Code is 71 or 73 or 75 or 77 or 85 or 86))Draw("M12,30L10,34 M21,30L18,37 M30,30L28,34",r.Code is 71 or 73 or 75 or 77 or 85 or 86?White:Blue,false,3);
         }
-        return new Viewbox{Child=c,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};
+        if(expanded)WeatherMotion(c,r,cloud);
+        var icon=new Viewbox{Child=c,Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};
+        return size>=22?React(icon):icon;
     }
     FrameworkElement Cover(MediaInfo? m,double size,bool shortcut=true)
     {
@@ -84,7 +87,7 @@ internal partial class Notch
             b.Child=Center(Icon("\uEC4F",size*.5));
         }
         // A paused track's full-width button has its own in-island navigation.
-        if(!shortcut||m==null)return b;
+        if(!shortcut||m==null)return React(b);
         string source=m.SourceAppId;
         return Shortcut(b,size,"打开播放应用",source);
     }

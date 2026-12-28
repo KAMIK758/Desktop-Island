@@ -19,6 +19,7 @@ internal partial class Notch
         var button=Btn(icon,()=>ActivateShortcut(source),null,name,size,size);
         button.Focusable=false;
         button.Tag="AppShortcut";
+        React(button);
         button.ToolTip=null;
         return button;
     }

@@ -104,7 +104,7 @@ internal partial class Notch
             if(later)leader.breaks.Reset(prefs,due,600000);
             logic.DismissBreak(due);Each(n=>n.Draw(true,true));leader.Schedule();
         }
-        var title=due switch {BreakType.Stretch=>"起身活动一下",BreakType.Water=>"休息一下，喝点水",_=>"起来走走，喝点水"};
+        var title=Logic.BreakTitle(due);
         return Split(Row(BreakIcon(due!=BreakType.Water),Space(8),Text(title,13,White,true)),
             Row(Btn(Text("10 分钟后",12,Grey),()=>End(true),Muted,"稍后 10 分钟提醒",76,28),Space(6),
                 Symbol("\uE73E","知道了",()=>End(false),Mint,14,Selection,28)));

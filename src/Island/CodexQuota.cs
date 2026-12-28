@@ -28,11 +28,14 @@ internal sealed class CodexQuota
     private sealed record Cached(long Length, DateTime Stamp, DateTime Created, Sample? Value);
     private readonly Dictionary<string, Cached> cache = new();
 
-    public void Clear() => cache.Clear();
+    internal DateTimeOffset? PrimaryReset { get; private set; }
+    internal DateTimeOffset? WeekReset { get; private set; }
+    public void Clear() { cache.Clear(); PrimaryReset=WeekReset=null; }
 
     internal (string Quota, string Detail, string? WeekQuota) Read(string home, IReadOnlyList<CodexTaskRow> rows,
         DateTimeOffset now, DateTimeOffset? desktopStarted = null)
     {
+        PrimaryReset=WeekReset=null;
         Sample? latest = null;
         // A restart clears memory but does not issue a quota event. Reconstruct
         // the last known reading only from this owner's recent, verified files.
@@ -79,6 +82,8 @@ internal sealed class CodexQuota
         var week = valid.FirstOrDefault(w => w.Minutes == 10080);
         var first = five ?? week ?? valid.MinBy(w => w.Remaining)!;
         string? extra = five != null && week != null ? Label(week) : null;
+        PrimaryReset=first.Reset;
+        WeekReset=extra==null?null:week?.Reset;
         var detail = string.Join("\n", valid.Select(w => $"{w.Text} · {w.Reset.LocalDateTime:MM/dd HH:mm} 重置"));
         return (Label(first), detail + (previous
             ? $"\n上次记录 · {latest.Time.LocalDateTime:MM/dd HH:mm} · 等待刷新"

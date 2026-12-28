@@ -9,6 +9,7 @@ namespace Island;
 internal partial class Notch
 {
     readonly bool test,hostCheck;
+    readonly string? sampleFile;
     readonly Preferences prefs;
     readonly WeatherService weather;
     readonly WindowsBridge bridge;
@@ -38,8 +39,9 @@ internal partial class Notch
     string[] clipboard=[];
     string clipStatus="";
     public Notch(bool testing,bool checkHost=false) : this(testing,checkHost,null,null) {}
-    Notch(bool testing,bool checkHost,Notch? parent,System.Windows.Forms.Screen? target)
+    Notch(bool testing,bool checkHost,Notch? parent,System.Windows.Forms.Screen? target,string? samplePath=null)
     {
+        sampleFile=testing?samplePath:null;
         test=testing;hostCheck=checkHost;leader=parent??this;display=target;
         if(parent!=null){
             prefs=parent.prefs;bridge=parent.bridge;weather=parent.weather;codex=parent.codex;
@@ -48,7 +50,11 @@ internal partial class Notch
             screenCheck=parent.screenCheck;
         }else{
             weather=new();bridge=new();codex=new();logic=new();timer=new();shelf=new();
-            prefs=test?new():Preferences.Load();logic.Quiet=prefs.Dnd;breaks.Step(prefs,Now,0);
+            prefs=test&&sampleFile==null?new():Preferences.Load(sampleFile);
+            var now=DateTimeOffset.Now;
+            timer.Restore(prefs.SavedTimer,now);
+            if(prefs.EndQuietIfDue(now)||prefs.SavedTimer!=timer.Snapshot())PersistTimer();
+            logic.Quiet=prefs.Dnd;breaks.Step(prefs,Now,0);
             members.Add(this);
         }
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("Theme.xaml",UriKind.Relative)});
@@ -58,7 +64,8 @@ internal partial class Notch
         Background=Brushes.Transparent;Topmost=!test;FontFamily=new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");FontSize=13;Foreground=White;
         UseLayoutRounding=true;TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
         SetupMotion();
-        shell.Children.Add(content);content.Children.Add(page);content.Children.Add(notices);
+        if(leader==this)InitRoutes();
+        shell.Children.Add(content);shell.Children.Add(WaitingMarker);content.Children.Add(page);content.Children.Add(notices);
         content.HorizontalAlignment=HorizontalAlignment.Center;content.VerticalAlignment=VerticalAlignment.Top;
         frame.SizeChanged+=(_,_)=>PaintOutline((double)GetValue(PhaseProperty));
         SetupHover();
@@ -81,13 +88,14 @@ internal partial class Notch
     {
         if(closing)return;
         var prev=shape;
+        if(!logic.Alerts||logic.Quiet||!DetailHere)ReleaseHold();
         shape=logic.Select(desktop==Desktop.Slim&&(!UseSlim||PreviewingLight)?Desktop.Normal:desktop,opened,peek);
         PrepareContentFade(prev,motion);
         if(shape!=Shape.Peek){HideChoiceFeedback();ResetPreview();}
         double pad=(prefs.Floating||shape==Shape.Panel)&&shape is not (Shape.Bar or Shape.Hidden)?2:0;
         content.Margin=new Thickness(0,pad,0,pad);
         shell.Cursor=opened?Cursors.Arrow:Cursors.Hand;
-        bool reuse=alertsOnly&&prev==Shape.Panel&&shape==Shape.Panel&&pendingMask==PendingMask;
+        bool reuse=alertsOnly&&prev==Shape.Panel&&shape==Shape.Panel&&view!=View.History&&pendingMask==PendingMask;
         pendingMask=PendingMask;
         if(!reuse)ResetHourlyView();
         if(shape==Shape.Hidden){
@@ -98,6 +106,8 @@ internal partial class Notch
         }
         if(!reuse){
             StopBreathing();
+            clocks.Clear();
+            ReleaseSeek();
             progressFill=null;positionText=null;timeText=null;taskRows=null;taskDetails=null;
             page.Child=shape switch {
                 Shape.Panel=>Panel(),Shape.Peek=>Preview(),Shape.Compact=>Compact(),_=>null
@@ -108,7 +118,7 @@ internal partial class Notch
             Resize(70,prefs.Floating?7:5,motion);return;
         }
         // Keep the newest notification in place while the preview opens beneath it.
-        bool above=shape==Shape.Peek&&logic.Alerts&&!logic.Quiet;
+        bool above=(shape is Shape.Alerts or Shape.Peek)&&logic.Alerts&&!logic.Quiet;
         if(above!=(content.Children[0]==notices)){
             content.Children.Remove(notices);content.Children.Insert(above?0:1,notices);
         }
@@ -120,7 +130,7 @@ internal partial class Notch
         FitHourlyView(show);
         page.Child?.Measure(free);
         var main=page.Child?.DesiredSize??default;
-        notices.Child=show?Scroll(NoticeList(),Math.Max(60,Height-20-main.Height-pad*2)):null;
+        RenderNotices(show,Math.Max(48,Height-20-main.Height-pad*2),prev==shape||prev is Shape.Peek or Shape.Alerts&&shape is Shape.Peek or Shape.Alerts);
         notices.Child?.Measure(free);
         var extra=notices.Child?.DesiredSize??default;
         var size=new Size(Math.Max(main.Width,extra.Width),main.Height+extra.Height);
@@ -145,6 +155,7 @@ internal partial class Notch
     void Go(View which)
     {
         ResetClipboard();view=which;
+        if(which==View.History)leader.RefreshRoute();
         if(view==View.Clipboard){clipStatus="正在读取 Windows 剪贴板…";_=ReadClipboard();}
         Draw();
     }
@@ -163,11 +174,15 @@ internal partial class Notch
     void Music(MediaInfo? m)
     {
         var old=media;media=m;mediaAt=Now;
-        if(m!=null&&old!=null&&old.Title==m.Title&&old.Artist==m.Artist&&old.Duration==m.Duration&&old.Playing==m.Playing&&old.CanToggle==m.CanToggle&&old.CanNext==m.CanNext&&old.CanPrevious==m.CanPrevious&&old.Cover==m.Cover&&old.SourceAppId==m.SourceAppId){UpdateProgress();return;}
+        if(m!=null&&old!=null&&old.Title==m.Title&&old.Artist==m.Artist&&old.Duration==m.Duration&&old.Playing==m.Playing&&old.CanSeek==m.CanSeek&&old.CanToggle==m.CanToggle&&old.CanNext==m.CanNext&&old.CanPrevious==m.CanPrevious&&old.Cover==m.Cover&&old.SourceAppId==m.SourceAppId){UpdateProgress();return;}
         if(!previewApps&&(!opened||view is View.Home or View.Player or View.Tools))Draw();
     }
     const string WaitTitle="Codex 等待你操作";
     void ApplyCodex(CodexState next){
+        if(agent.Connected&&!next.Connected){
+            logic.ForgetTasks();
+            Each(n=>{if(n.opened&&n.view==View.History)n.Draw(false);});
+        }
         bool prompt=next.NeedsInput&&(!agent.NeedsInput||agent.Titles[0]!=next.Titles[0]);
         bool clear=!next.NeedsInput&&logic.Status?.Title==WaitTitle;
         if(clear)logic.Status=null;
@@ -184,6 +199,7 @@ internal partial class Notch
     }
     void Tick()
     {
+        EndTimedQuiet(DateTimeOffset.Now);
         FinishLightPreview();
         if(!test&&Now>=checkScreensAt){checkScreensAt=Now+3000;PruneWindowChoices();SyncDisplays(false);}
         if(!test){
@@ -193,6 +209,7 @@ internal partial class Notch
         }
         RefreshGreeting(DateTime.Now);
         if(timer.Elapsed(DateTimeOffset.Now)){
+            PersistTimer();
             Each(n=>{if(n.opened&&n.view==View.Tools)n.Draw();});
             Notify("倒计时结束","",3);
         }
@@ -200,6 +217,8 @@ internal partial class Notch
             if(!test)n.PollDesktop();else _=n.Detect();
             if(n.timeText!=null)n.timeText.Text=timer.Display(DateTimeOffset.Now);
             if(n.opened&&n.view==View.Messages)n.RefreshMessageStatus();
+            n.UpdateClocks(DateTimeOffset.Now);
+            n.UpdateQuietLabels();
             n.UpdateProgress();
             n.TickHourlyView();
         });
@@ -210,6 +229,7 @@ internal partial class Notch
     {
         if(progressFill==null||media==null||media.Duration.TotalSeconds<=0)return;
         double seconds=Math.Clamp(media.Position.TotalSeconds+(media.Playing?(Now-mediaAt)/1000d:0),0,media.Duration.TotalSeconds);
+        if(scrubbing)seconds=scrubFraction*media.Duration.TotalSeconds;
         progressFill.Width=FullWidth*seconds/media.Duration.TotalSeconds;
         if(positionText!=null)positionText.Text=Format(TimeSpan.FromSeconds(seconds));
     }
@@ -236,14 +256,15 @@ internal partial class Notch
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
     TextBlock QuotaText(bool compact=false,string? week=null){
         var label=week??Quota;
-        var ink=label.StartsWith("上次",StringComparison.Ordinal)||!label.Contains('%')?Grey:week==null?Mint:Blue;
+        var ink=QuotaInk(label,week!=null);
         var text=Text(label,compact||week!=null?12.5:13,ink,true,156);
         text.HorizontalAlignment=HorizontalAlignment.Right;
         return text;
     }
     FrameworkElement OverviewQuota(){
-        if(agent.WeekQuota is not {Length:>0} week)return QuotaText();
-        var block=Stack(QuotaText(),Space(0,3),QuotaText(week:week));
+        var primary=QuotaPeriod(null,agent.QuotaReset);
+        if(agent.WeekQuota is not {Length:>0} week)return primary;
+        var block=Stack(primary,Space(0,5),QuotaPeriod(week,agent.WeekReset));
         block.VerticalAlignment=VerticalAlignment.Center;
         return block;
     }
@@ -281,14 +302,23 @@ internal partial class Notch
             var task=ShowGreeting?leader.greeting:(agent.NeedsInput?"等你操作 · ":"")+TaskLabel+(agent.Titles.Length>1?$"  +{agent.Titles.Length-1}":"");
             // Give the selected period its natural width. Only the task title
             // may ellipsize, even with two unread app buttons beside the quota.
-            var summary=Split(Text(task,13,White,true,170),Row(CompactDivider(),QuotaText(true)));
-            double extra=logic.Quiet?30:logic.Pending.Count switch { 2=>58,1=>32,_=>0 };
+            FrameworkElement taskLabel=Text(task,13,White,true,170);
+            if(agent.Working&&agent.Activities.FirstOrDefault()?.Started is {} start){
+                var clock=ClockLabel(now=>DurationLabel(start,now,true),11.5,Grey,true);
+                clock.MinWidth=(DateTimeOffset.Now-start).TotalHours>=1?55:33;
+                clock.TextAlignment=TextAlignment.Right;
+                taskLabel=Split(taskLabel,MarginOf(clock,6));
+                taskLabel.MaxWidth=170;
+            }
+            var summary=Split(taskLabel,Row(CompactDivider(),QuotaText(true)));
+            double extra=(logic.Quiet?30:logic.Pending.Count switch { 2=>58,1=>32,_=>0 })+(shelf.Files.Count>0?57:0);
             summary.MaxWidth=Width-2*Shoulder-32-25-extra-6;
             row=Row(ChatGptIcon(),Space(9),summary);
         }else{
             row=Row(Text(leader.greeting,13,White,true),CompactDivider(),WeatherArt(Current,23),Space(9),Text(WeatherLabel,13.5,White,true));
             if(Current is {} w){row.Children.Add(Space(9));row.Children.Add(Text(w.Temp,14,Gold,true));}
         }
+        if(shelf.Files.Count>0)row.Children.Add(MarginOf(ShelfShortcut,8));
         if(logic.Quiet)row.Children.Add(MarginOf(Icon("\uE708",12,Grey),10));
         else if(logic.Pending.Count>0)row.Children.Add(MarginOf(PendingApps(),8));
         return Center(MarginOf(row,16,6,16,9));
@@ -298,7 +328,8 @@ internal partial class Notch
         var sub=agent.Titles.Length>0?$"Codex  ·  {agent.Titles.Length} 项  ·  {agent.Status}":"Codex";
         var title=Text(TaskLabel,14,White,true);
         if(opened)title.ToolTip=TaskLabel;
-        var lines=Stack(title,Space(0,3),Text(sub,12,Grey));
+        var lines=Stack(title,Space(0,3),TaskCaption(sub));
+        lines.VerticalAlignment=VerticalAlignment.Center;
         var left=Split(MarginOf(lines,0,0,10),OverviewQuota());
         return Split(MarginOf(ChatGptIcon(),0,0,10),left,fitStart:true);
     }

@@ -24,6 +24,35 @@ internal sealed class UnreadLight : FrameworkElement
         _=>Color.FromRgb(64,228,192)
     };
     public Color HueColor=>Hue(Kind);
+    const int BlendMs=200;
+    Color blendFrom;
+    long blendedAt;
+    public bool Blending=>blendedAt!=0&&Environment.TickCount64-blendedAt<BlendMs;
+    Color VisibleTint(){
+        if(!Blending)return HueColor;
+        double t=Math.Clamp((Environment.TickCount64-blendedAt)/(double)BlendMs,0,1);
+        t=t*t*(3-2*t);
+        byte Lerp(byte from,byte to)=>(byte)Math.Round(from+(to-from)*t);
+        var end=HueColor;
+        return Color.FromRgb(Lerp(blendFrom.R,end.R),Lerp(blendFrom.G,end.G),Lerp(blendFrom.B,end.B));
+    }
+    void Blend(Animatable brush,DependencyProperty key,Color to){
+        if(!Blending)return;
+        var dest=HueColor;
+        byte Shift(int value,int oldTone,int tone)=>(byte)Math.Clamp(value+oldTone-tone,0,255);
+        var from=Color.FromArgb(to.A,Shift(to.R,blendFrom.R,dest.R),Shift(to.G,blendFrom.G,dest.G),Shift(to.B,blendFrom.B,dest.B));
+        var color=new ColorAnimation(from,to,TimeSpan.FromMilliseconds(BlendMs)){
+            FillBehavior=FillBehavior.Stop,BeginTime=TimeSpan.FromMilliseconds(Math.Min(0,blendedAt-Environment.TickCount64)),
+            EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+        brush.BeginAnimation(key,color);
+    }
+    Pen Solid(Color color,double width){
+        var ink=new SolidColorBrush(color);
+        Blend(ink,SolidColorBrush.ColorProperty,color);
+        var pen=new Pen(ink,width);
+        if(pen.CanFreeze)pen.Freeze();
+        return pen;
+    }
     internal static DoubleAnimationUsingKeyFrames Pulses(){
         var frames=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromMilliseconds(Logic.CompletionMs),FillBehavior=FillBehavior.Stop};
         void Key(int ms,double alpha)=>frames.KeyFrames.Add(new SplineDoubleKeyFrame(alpha,
@@ -61,6 +90,11 @@ internal sealed class UnreadLight : FrameworkElement
     }
     public void Configure(LightKind kind,bool round,int intensity,bool moving,double inset,bool transition,long eventId=0,bool reply=false,long end=0){
         bool colorChanged=Kind!=kind||pulseId!=eventId;
+        if(!moving||kind==LightKind.Off||Kind==LightKind.Off)blendedAt=0;
+        else if(Kind!=kind){
+            blendFrom=VisibleTint();
+            blendedAt=Environment.TickCount64;
+        }
         pulseId=eventId;
         Kind=kind;
         if(kind==LightKind.Off){
@@ -101,7 +135,7 @@ internal sealed class UnreadLight : FrameworkElement
             return;
         }
         if(colorChanged)Opacity=1;
-        if(!animate)BeginAnimation(OpacityProperty,null);
+        if(!animate||Blending)BeginAnimation(OpacityProperty,null);
         else if(transition||changed){
             // Delay the light until the clipping mask is near its final size.
             if(transition){
@@ -185,8 +219,7 @@ internal sealed class UnreadLight : FrameworkElement
             // An exact pair of soft pulses around the full outline, no moving sweep.
             var sky=HueColor;
             void Glow(double width,double opacity){
-                var pen=new Pen(new SolidColorBrush(Color.FromArgb((byte)Math.Min(255,opacity*strength),sky.R,sky.G,sky.B)),width);
-                pen.Freeze();
+                var pen=Solid(Color.FromArgb((byte)Math.Min(255,opacity*strength),sky.R,sky.G,sky.B),width);
                 dc.DrawGeometry(null,pen,stroke);
             }
             if(!slim){
@@ -220,8 +253,7 @@ internal sealed class UnreadLight : FrameworkElement
             (byte)r,(byte)g,(byte)b);
         bool coding=Kind==LightKind.Codex;
         var color=HueColor;
-        var outline=new Pen(new SolidColorBrush(Tint(slim?38:45,color.R,color.G,color.B)),slim?.9:1.1);
-        outline.Freeze();
+        var outline=Solid(Tint(slim?38:45,color.R,color.G,color.B),slim?.9:1.1);
         dc.DrawGeometry(null,outline,stroke);
         void Band(double width,double power,double radius){
             var stops=coding?new GradientStopCollection {
@@ -239,7 +271,9 @@ internal sealed class UnreadLight : FrameworkElement
                 new(Tint(95*power,253,color.G*9/10,color.B),.68),
                 new(Tint(0,255,color.G,color.B),1)
             };
-            stops.Freeze();
+            if(Blending){
+                foreach(var stop in stops)Blend(stop,GradientStop.ColorProperty,stop.Color);
+            }else stops.Freeze();
             var paint=new RadialGradientBrush(stops){MappingMode=BrushMappingMode.Absolute,
                 Center=new(0,0),GradientOrigin=new(0,0),RadiusX=reach*radius,RadiusY=across,
                 Transform=spot};

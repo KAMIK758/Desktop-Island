@@ -13,7 +13,8 @@ internal static class Checks
     public static int Run(Application app,string[] args)
     {
         string mode=args.FirstOrDefault()??"ui";
-        if(mode is not ("windows" or "transport" or "lights" or "cover" or "release" or "ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
+        bool restore=mode is "state-write" or "state-pause" or "state-resume" or "state-clear";
+        if(!restore&&mode is not ("upgrade" or "windows" or "transport" or "lights" or "cover" or "release" or "ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
         var dir=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"reports",mode)).FullName;
         string log=Path.Combine(dir,"run.txt");
         File.WriteAllText(log,"");
@@ -21,8 +22,8 @@ internal static class Checks
         void Fail(Exception e){Log(e.ToString());app.Shutdown(1);}
         app.DispatcherUnhandledException+=(_,e)=>{e.Handled=true;Fail(e.Exception);};
         try{
-            var window=new Notch(true,mode=="host");
-            if(mode is "windows" or "transport" or "lights" or "cover" or "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
+            var window=restore?Notch.StateProbe():new Notch(true,mode=="host");
+            if(mode is "upgrade" or "windows" or "transport" or "lights" or "cover" or "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
             window.Loaded+=async(_,_)=>{
                 try {await window.Check(mode,dir,Log);Log("PASS");app.Shutdown(0);}
                 catch(Exception e){Fail(e);}
@@ -45,11 +46,13 @@ internal partial class Notch
     {
         await Task.Delay(100);
         log($"DPI={VisualTreeHelper.GetDpi(this).PixelsPerInchX} animation={Animate} processors={Environment.ProcessorCount}");
+        if(kind.StartsWith("state-")){CheckRestore(kind,log);return;}
         var bj=WeatherService.Popular[0];
         prefs.Place=bj;prefs.Cached=new(bj,DateTimeOffset.Now,2,18,true);
         var sample=new CodexState(true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",["整理装配图纸与明细表","导出本周复习资料"],true);
         var music=new MediaInfo("远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
         void Assert(bool yes,string title){if(!yes)throw new Exception(title);log("OK "+title);}
+        if(kind=="upgrade"){await CheckUpgrade(sample,music,dir,log);return;}
         if(kind=="cover"){await CheckCover(log);return;}
         if(kind=="transport"){await CheckTransport(sample,music,log);return;}
         if(kind=="windows"){await CheckWindows(sample,log);return;}

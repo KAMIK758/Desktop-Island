@@ -73,6 +73,10 @@ internal partial class Notch : Window
         menu.Items.Add("打开灵动岛",null,(_,_)=>AtMouse().Open(View.Home));
         quietItem=new Forms.ToolStripMenuItem("勿扰模式",null,(_,_)=>Mute()) {Checked=prefs.Dnd};
         menu.Items.Add(quietItem);
+        var timed=new Forms.ToolStripMenuItem("定时勿扰");
+        foreach(int duration in new[]{15,30,60})timed.DropDownItems.Add(duration==60?"1 小时":$"{duration} 分钟",null,(_,_)=>SetQuiet(true,duration));
+        menu.Items.Add(timed);
+        menu.Items.Add("最近通知",null,(_,_)=>AtMouse().Open(View.History));
         menu.Items.Add("微信与 QQ 通知",null,(_,_)=>AtMouse().Open(View.Messages));
         menu.Items.Add("设置",null,(_,_)=>AtMouse().Open(View.Settings));
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -110,7 +114,7 @@ internal partial class Notch : Window
         StopContentFade();
         StopBreathing();
         glint.Stop();
-        tick.Stop(); hover.Stop(); expiry.Stop();
+        tick.Stop(); hover.Stop(); expiry.Stop();routeClock.Stop();
         if(leader!=this){leader.members.Remove(this);leader.SyncMessagePause();leader.UpdateEdgeWatch();return;}
         StopDesktopEvents();
         windowChoices.Clear();WatchWindowChoices();
@@ -171,20 +175,26 @@ internal partial class Notch : Window
         Draw();
     }
     static bool MouseDownAnywhere()=>(GetAsyncKeyState(1)&0x8000)!=0||(GetAsyncKeyState(2)&0x8000)!=0;
-    void Mute()
+    void PersistTimer(){prefs.SavedTimer=timer.Snapshot();Save();}
+    void Mute()=>leader.SetQuiet(!prefs.Dnd,0);
+    void EndTimedQuiet(DateTimeOffset now){
+        if(prefs.EndQuietIfDue(now))SetQuiet(false,0);
+    }
+    void SetQuiet(bool enabled,int minutes)
     {
-        if(leader!=this){leader.Mute();return;}
-        logic.Quiet=prefs.Dnd=!prefs.Dnd;
+        if(leader!=this){leader.SetQuiet(enabled,minutes);return;}
+        prefs.SetQuiet(enabled,minutes,DateTimeOffset.Now);
+        logic.Quiet=prefs.Dnd;
         previewLightUntil=0;
         codex.SetQuiet(prefs.Dnd);
-        CancelFallback();SetupFallback();
+        CancelFallback();if(!test)SetupFallback();
         bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);
-        logic.Clear();
+        logic.Clear();Schedule();
         if(quietItem!=null)quietItem.Checked=prefs.Dnd;
         if(tray!=null)tray.Text=prefs.Dnd?"灵动岛 · 勿扰已开启":"灵动岛";
         Save();Each(n=>n.Draw());
     }
-    void Save(){if(!test&&!prefs.Save()&&leader.tray!=null)leader.tray.Text="灵动岛 · 本次设置未能写入磁盘";}
+    void Save(){if((!test||sampleFile!=null)&&!prefs.Save(sampleFile)&&leader.tray!=null)leader.tray.Text="灵动岛 · 本次设置未能写入磁盘";}
     string startup="检查中";
     async Task CheckStartup(bool change=false)
     {

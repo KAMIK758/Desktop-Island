@@ -31,13 +31,23 @@ internal sealed record InstalledChat(ChatApp Kind,string Path,ImageSource? Icon)
         }
         foreach(var name in names){
             foreach(string hive in new[]{@"HKEY_CURRENT_USER\Software",@"HKEY_LOCAL_MACHINE\Software",@"HKEY_LOCAL_MACHINE\Software\WOW6432Node"}){
-                string? path=null,dir=null;
+                string? path=null,dir=null,displayIcon=null;
                 try{
                     path=Registry.GetValue($@"{hive}\Microsoft\Windows\CurrentVersion\App Paths\{name}.exe","",null) as string;
                     dir=Registry.GetValue($@"{hive}\Tencent\{name}","InstallPath",null) as string;
+                    // Installer-managed QQ can expose only the icon location while
+                    // closed. Resolve the path, never execute this registry string.
+                    if(hive.StartsWith("HKEY_LOCAL_MACHINE",StringComparison.Ordinal))
+                        displayIcon=Registry.GetValue($@"{hive}\Microsoft\Windows\CurrentVersion\Uninstall\{name}","DisplayIcon",null) as string;
                 }catch{}
                 if(path!=null)yield return path.Trim('"');
                 if(dir!=null)yield return System.IO.Path.Combine(dir,name+".exe");
+                if(!string.IsNullOrWhiteSpace(displayIcon)){
+                    int comma=displayIcon.LastIndexOf(',');
+                    if(comma>0&&int.TryParse(displayIcon[(comma+1)..],out _))displayIcon=displayIcon[..comma];
+                    // All candidates still pass Resolve's executable and publisher checks.
+                    yield return displayIcon.Trim().Trim('"');
+                }
             }
         }
     }
@@ -185,7 +195,10 @@ internal partial class Notch
         var row=Row();
         foreach(var app in logic.Pending.Order()){
             if(row.Children.Count>0)row.Children.Add(Space(3));
-            row.Children.Add(Btn(ChatIcon(app,18),()=>OpenChat(app),null,"打开"+InstalledChat.Name(app),23,23));
+            var icon=Btn(ChatIcon(app,18),()=>OpenChat(app),null,"打开"+InstalledChat.Name(app),23,23);
+            icon.ToolTip="左键打开，右键清除本应用的岛上提醒";
+            WireChat(icon,app,false);
+            row.Children.Add(icon);
         }
         return row;
     }
@@ -208,6 +221,7 @@ internal partial class Notch
         var b=Btn(Row(icon,Space(12),inner),()=>OpenChat(m.App),null,"打开"+m.AppName,width,double.NaN);
         b.Padding=new Thickness(3,3,3,4);
         b.ToolTip=null;
+        WireChat(b,m.App,true);
         return b;
     }
 }

@@ -1,13 +1,13 @@
-# 灵动岛 · Desktop Island v1.2.12
+# 灵动岛 · Desktop Island v1.3.0
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 最新通知先显示
+## 多屏提醒与通知回看
 
-- 新卡片按各屏共享的接收顺序排列，当前事件决定光带。
-- 旧消息的补充正文和界面重绘不会抢走新提醒的位置。
+- 增加可选的智能双屏提醒，默认关闭。启用后，消息正文跟随指针所在屏幕。
+- 可回看最近十条提醒、右键清除单个应用的标记，并保留未结束的倒计时。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.12) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.3.0) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

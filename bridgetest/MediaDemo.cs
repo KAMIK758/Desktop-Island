@@ -59,12 +59,21 @@ internal static class MediaDemo
         string marker=Guid.NewGuid().ToString("N");
         var existing=manager.GetSessions().Select(s=>s.SourceAppUserModelId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!isolated&&existing.Count != 0) { Console.WriteLine("Busy, skipping."); return; }
+        if(isolated)foreach(var item in manager.GetSessions()){
+            try{
+                if(item.SourceAppUserModelId.Contains("QQMusic",StringComparison.OrdinalIgnoreCase))
+                    Console.WriteLine("QQ Music reports seek="+item.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled+
+                        ", positive duration="+(item.GetTimelineProperties().EndTime>item.GetTimelineProperties().StartTime));
+            }catch{}
+        }
         using var player = new MediaPlayer(); // Metadata only; never set a source or call Play.
         player.CommandManager.IsEnabled = false;
         var control = player.SystemMediaTransportControls;
         using var store = new InMemoryRandomAccessStream();
         try
         {
+            long repositioned=-1;
+            control.PlaybackPositionChangeRequested+=(_,args)=>Interlocked.Exchange(ref repositioned,args.RequestedPlaybackPosition.Ticks);
             control.ButtonPressed += (s, ev) =>
             {
                 switch (ev.Button)
@@ -128,6 +137,16 @@ internal static class MediaDemo
                     await Expect("isolated "+code,ack);
                 }
                 try{
+                    await Expect("isolated seek capability",()=>mine.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled);
+                    var demo=new MediaInfo(Title,Artist,false,TimeSpan.FromSeconds(42),TimeSpan.FromSeconds(150),true,true,true,null){
+                        CanSeek=true,SourceAppId=mine.SourceAppUserModelId
+                    };
+                    if(await probe.SeekAsync(demo with{Title="old track"},TimeSpan.FromSeconds(9))||Interlocked.Read(ref repositioned)!=-1)
+                        throw new Exception("Stale seek should have been rejected");
+                    Console.WriteLine("PASS stale seek rejected before sending");
+                    var target=TimeSpan.FromSeconds(112.5);
+                    if(!await probe.SeekAsync(demo,target))throw new Exception("Seek rejected");
+                    await Expect("real Windows seek received 112.5 seconds",()=>Interlocked.Read(ref repositioned)==target.Ticks);
                     await Direct("next",()=>Volatile.Read(ref received)==1);
                     await Direct("prev",()=>Volatile.Read(ref previous)==1);
                     await Direct("toggle",()=>Volatile.Read(ref started)==1);

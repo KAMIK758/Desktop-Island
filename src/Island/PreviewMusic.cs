@@ -32,7 +32,7 @@ internal partial class Notch
         e.Handled=SwitchHoverView(e.Delta,e.GetPosition(this));
     }
 
-    bool CanSwitchPreview=>peek&&shape==Shape.Peek&&!opened&&!dragging&&!modal;
+    bool CanSwitchPreview=>!scrubbing&&peek&&shape==Shape.Peek&&!opened&&!dragging&&!modal;
     bool WheelAtPoint(int delta,Point p){
         if(!CanSwitchPreview||!OverInteractiveArea(p))return false;
         if(notices.Child is ScrollViewer {ScrollableHeight:>0} scroll&&
@@ -83,7 +83,8 @@ internal partial class Notch
                 var artist=string.IsNullOrWhiteSpace(media!.Artist)?"正在播放":media.Artist;
                 overview.Children.Add(Split(Row(Cover(media,38),Space(12),Stack(Text(media.Title,14,White,true,252),
                     Space(0,3),Text(artist,12,Grey,false,252))),Wave()));
-                overview.Children.Add(Divider());
+                if(media.Duration>TimeSpan.Zero)overview.Children.Add(MarginOf(TimelineBar(media,true),0,5));
+                else overview.Children.Add(Divider());
             }
             if(agent.Running){
                 overview.Children.Add(CodexSummary());
@@ -95,6 +96,10 @@ internal partial class Notch
         body.VerticalAlignment=VerticalAlignment.Center;
         previewBody=new Grid{MinHeight=previewFloor,Children={body}};
         p.Children.Add(previewBody);
+        if(shelf.Files.Count>0){
+            p.Children.Add(Divider());
+            p.Children.Add(Split(Text("文件暂存",12,Grey),ShelfShortcut));
+        }
         AddPending(p);
         return MarginOf(p,20,11,20,14);
     }

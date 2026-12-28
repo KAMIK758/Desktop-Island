@@ -16,6 +16,7 @@ internal sealed record MediaInfo(string Title, string Artist, bool Playing,
 {
     // Preserve the media application's ID even when only the track position changes.
     public string SourceAppId { get; init; } = "";
+    public bool CanSeek { get; init; }
 }
 
 internal sealed partial class WindowsBridge
@@ -30,6 +31,33 @@ internal sealed partial class WindowsBridge
     {
         try { return !_closed && id.Length != 0 && _selected?.SourceAppUserModelId == id; }
         catch { return false; }
+    }
+
+    internal async Task<bool> SeekAsync(MediaInfo track,TimeSpan position)
+    {
+        var session=_selected;
+        if(session==null||_closed||!track.CanSeek||track.Duration<=TimeSpan.Zero||string.IsNullOrEmpty(track.SourceAppId))return false;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        try{
+            // Confirm the selected session and title at release, never seek the
+            // replacement song if a player advanced during a drag.
+            var meta=await session.TryGetMediaPropertiesAsync().AsTask(timeout.Token);
+            if(!ReferenceEquals(session,_selected)||session.SourceAppUserModelId!=track.SourceAppId||
+                meta.Title?.Trim()!=track.Title||(meta.Artist?.Trim()??"")!=track.Artist||
+                !session.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled)return false;
+            var times=session.GetTimelineProperties();
+            if(times.EndTime-times.StartTime!=track.Duration)return false;
+            long lower=times.StartTime.Ticks,upper=times.EndTime.Ticks;
+            if(times.MaxSeekTime>times.MinSeekTime){
+                lower=Math.Max(lower,times.MinSeekTime.Ticks);
+                upper=Math.Min(upper,times.MaxSeekTime.Ticks);
+            }
+            if(upper<=lower)return false;
+            long value=Math.Clamp(checked(times.StartTime.Ticks+position.Ticks),lower,upper);
+            return await session.TryChangePlaybackPositionAsync(value).AsTask(timeout.Token);
+        }catch{return false;}
+        finally{Signal(_musicWake);}
     }
 
     public async Task ControlAsync(string action)
@@ -186,7 +214,7 @@ internal sealed partial class WindowsBridge
                     var fallback = IsQQMusic(id) ? "QQ 音乐" : "音乐";
                     Publish(new MediaInfo(title.Length == 0 ? fallback : title,
                         artist, playing, position, duration, toggle,
-                        controls.IsNextEnabled, controls.IsPreviousEnabled, cover) { SourceAppId = id });
+                        controls.IsNextEnabled, controls.IsPreviousEnabled, cover) { SourceAppId = id, CanSeek = controls.IsPlaybackPositionEnabled && duration>TimeSpan.Zero && title.Length>0 });
 
                     // Timeline refresh is only needed for a playing session. An event
                     // from the player or a control button wakes this loop sooner.

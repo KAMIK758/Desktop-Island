@@ -14,6 +14,12 @@ static partial class Integration
     static extern bool PostThreadMessage(uint tid,int msg,nint wp,nint lp);
     // Exercise a real WPF/OLE drag with no global mouse clicks or key presses.
     // The source can only release the generated file onto this test HWND.
+    static IEnumerable<DependencyObject> Nodes(DependencyObject? rootElement){
+        if(rootElement==null)yield break;
+        yield return rootElement;
+        for(int j=0;j<System.Windows.Media.VisualTreeHelper.GetChildrenCount(rootElement);j++)
+            foreach(var child in Nodes(System.Windows.Media.VisualTreeHelper.GetChild(rootElement,j)))yield return child;
+    }
     static async Task DropProbe(Window main){
         await Task.Delay(450);
         var prefs=Get(main,"prefs");
@@ -119,9 +125,84 @@ static partial class Integration
                     Yes(!(bool)Get(n,"receivingDrop")&&(bool)Get(n,"opened")!=cancel&&
                         WindowFromPoint(last)!=hwnd,mode+" release removes drop area");
                     Move(mid+465,top+290);
+                    if(mode=="Normal"&&members.Length==2){
+                        var other=members.Single(o=>o!=n);
+                        other.UpdateLayout();
+                        var shortcut=Nodes(Get(other,"page") as DependencyObject).OfType<Button>()
+                            .Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="打开文件暂存");
+                        shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Call(other,"Draw",false,false);other.UpdateLayout();
+                        var sourceItem=Nodes(Get(other,"page") as DependencyObject).OfType<Border>().Single(el=>Equals(el.ToolTip,file));
+                        Yes(Get(other,"view").ToString()=="Shelf"&&sourceItem.IsVisible,"Peer opens the real staged file");
+                        var pad=new Border{AllowDrop=true,Background=System.Windows.Media.Brushes.Black};
+                        var receiver=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
+                            ShowActivated=false,Topmost=true,Width=140,Height=100,AllowsTransparency=true,Content=pad,Opacity=.08};
+                        var screen=((Forms.Screen)Get(other,"display")).Bounds;
+                        int targetX=screen.Left+470,targetY=screen.Top+390;
+                        bool copied=false,ready=false;
+                        var copyPath=Path.Combine(scratch,"copy-"+Path.GetFileName(file));
+                        pad.DragOver+=(_,e)=>{ready=true;e.Effects=DragDropEffects.Copy;e.Handled=true;};
+                        pad.Drop+=(_,e)=>{
+                            e.Effects=DragDropEffects.None;e.Handled=true;
+                            if(e.Data.GetData(DataFormats.FileDrop) is string[] paths&&paths.Length==1&&paths[0]==file){
+                                File.Copy(file,copyPath,false);copied=true;e.Effects=DragDropEffects.Copy;
+                            }
+                        };
+                        try{
+                            receiver.Show();
+                            var receiveHandle=new System.Windows.Interop.WindowInteropHelper(receiver).Handle;
+                            SetWindowPos(receiveHandle,-1,targetX-50,targetY-35,0,0,0x11);
+                            await Task.Delay(140);Move(targetX,targetY);await Task.Delay(100);
+                            Yes(WindowFromPoint(last)==receiveHandle,"Outbound drag has an isolated local destination");
+                            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+                            sourceItem.QueryContinueDrag+=(_,e)=>{
+                                e.Handled=true;e.Action=DragAction.Cancel;
+                                if(e.EscapePressed||!Still()||WindowFromPoint(last)!=receiveHandle||elapsed.ElapsedMilliseconds>2100)return;
+                                e.Action=ready?DragAction.Drop:DragAction.Continue;
+                            };
+                            using var pump=new System.Threading.Timer(_=>{
+                                if(elapsed.ElapsedMilliseconds>3300){if(Still())Forms.Cursor.Position=saved;Environment.Exit(10);}
+                                if(Still()&&WindowFromPoint(last)==receiveHandle){
+                                    Forms.Cursor.Position=last=new System.Drawing.Point(last.X==targetX?targetX+1:targetX,targetY);
+                                }else PostThreadMessage(tid,0x202,0,0);
+                            },null,70,80);
+                            Call(other,"SendShelfFiles",sourceItem,new[]{file});
+                            pump.Change(-1,-1);
+                            Yes(copied&&files.Count==0&&File.ReadAllText(copyPath)=="temporary file"&&File.ReadAllText(file)=="temporary file",
+                                "Real OLE copy out on the other monitor clears shelf only upon success");
+                        }finally{receiver.Close();Call(other,"Collapse");}
+                    }
                     files.Clear();
                 }
                 Call(n,"Collapse");
+            }
+            if(members.Length==2){
+                Pref("Floating",true);Pref("MessagesEnabled",true);Pref("Body",true);
+                var a=members[0];var b=members[1];
+                void At(Window win,int y){
+                    var bounds=((Forms.Screen)Get(win,"display")).Bounds;
+                    Move(bounds.Left+bounds.Width/2-640,bounds.Top+y);
+                }
+                bool Body(Window win,string phrase)=>Nodes((DependencyObject)Get(win,"notices")).OfType<TextBlock>().Any(t=>t.Text.Contains(phrase));
+                At(a,280);
+                Call(main,"Notify","微信 · 本机测试","受保护的按钮",0);
+                await Task.Delay(420);
+                Yes(members.All(w=>Body(w,"受保护的按钮")),"Off by default, full body is drawn on both");
+                At(a,54);await Task.Delay(500);
+                var before=Get(a,"heldAction");
+                Yes(before is Button&&Get(a,"shape").ToString()=="Peek","Real pointer hover holds first app target");
+                Call(main,"Notify","QQ · 本机测试","第二个事件",0);
+                await Task.Delay(300);
+                Yes(ReferenceEquals(before,Get(a,"heldAction"))&&Body(b,"第二个事件"),"A real hover keeps the same target and peer still updates");
+                At(a,360);await Task.Delay(550);
+                Yes(Body(a,"第二个事件"),"Pointer exit releases the protected button");
+                Call(main,"ToggleRoutes");
+                await Task.Delay(330);
+                Yes(Body(a,"第二个事件")&&!Body(b,"第二个事件"),"Default off then smart on, pointer screen shows full body");
+                At(b,360);await Task.Delay(400);
+                Yes(Body(b,"第二个事件")&&!Body(a,"第二个事件"),"Crossing pointer transfers details to the other screen");
+                Call(main,"ToggleRoutes");await Task.Delay(200);
+                Yes(members.All(w=>Body(w,"第二个事件")),"Turning smart mode back off restores both screens");
             }
         }finally{
             if(Still())Forms.Cursor.Position=saved;

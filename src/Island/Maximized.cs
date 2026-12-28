@@ -106,7 +106,7 @@ internal partial class Notch
             if(!opened&&!peek&&!hover.IsEnabled&&!MouseDownAnywhere())hover.Start();
         }else{
             hover.Stop();
-            if(!opened&&peek&&!leave.IsEnabled)leave.Start();
+            if(!scrubbing&&!opened&&peek&&!leave.IsEnabled)leave.Start();
         }
     }
     void SetupHover(){
@@ -121,7 +121,7 @@ internal partial class Notch
         };
         surface.MouseEnter+=(_,_)=>{leader.SyncMessagePause();ChangeHover(true);};
         surface.MouseLeave+=(_,_)=>{leader.SyncMessagePause();ChangeHover(OverEdge(Forms.Cursor.Position));};
-        leave.Tick+=(_,_)=>{leave.Stop();if(!Hovering()&&!opened){peek=false;Draw();}};
+        leave.Tick+=(_,_)=>{leave.Stop();if(!scrubbing&&!Hovering()&&!opened){peek=false;Draw();}};
         hover.Tick+=(_,_)=>{
             hover.Stop();
             if(!opened&&!dragging&&Hovering()&&!MouseDownAnywhere()){

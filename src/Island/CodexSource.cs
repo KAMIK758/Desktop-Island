@@ -2,11 +2,17 @@ using System.Diagnostics;
 
 namespace Island;
 
+internal sealed record CodexActivity(string Status,DateTimeOffset? Started);
 internal sealed record CodexState(bool Running, string Quota, string QuotaDetail, string Status,
                                   string[] Titles, bool Connected)
 {
     internal const string InputStatus="等待你操作";
     internal string? WeekQuota { get; init; }
+    internal DateTimeOffset? QuotaReset { get; init; }
+    internal DateTimeOffset? WeekReset { get; init; }
+    internal CodexActivity[] Activities { get; init; }=[];
+    internal int PromptCount=>Activities.Count(t=>t.Status==InputStatus);
+    internal int Executing=>Activities.Count(t=>t.Status=="正在执行");
     public bool Working=>Running&&Connected&&Status=="正在执行"&&Titles.Length>0;
     public bool NeedsInput=>Running&&Connected&&Status==InputStatus&&Titles.Length>0;
 }
@@ -77,7 +83,8 @@ internal sealed class CodexSource : IDisposable
     {
         if (last == null || last.Running != current.Running || last.Quota != current.Quota || last.WeekQuota != current.WeekQuota ||
             last.QuotaDetail != current.QuotaDetail || last.Status != current.Status ||
-            last.Connected != current.Connected || !last.Titles.SequenceEqual(current.Titles))
+            last.QuotaReset != current.QuotaReset || last.WeekReset != current.WeekReset ||
+            !last.Activities.SequenceEqual(current.Activities) || last.Connected != current.Connected || !last.Titles.SequenceEqual(current.Titles))
         {
             last = current;
             Changed?.Invoke(current);
@@ -166,7 +173,9 @@ internal sealed class CodexSource : IDisposable
                     else Replied?.Invoke(e.Name);
                 }
             }
-            return new(true, quota, detail, result.Status, result.Titles, true) { WeekQuota = week };
+            return new(true, quota, detail, result.Status, result.Titles, true) {
+                WeekQuota=week,QuotaReset=quotas.PrimaryReset,WeekReset=quotas.WeekReset,Activities=result.Activities
+            };
         }
         catch
         {
@@ -187,7 +196,7 @@ internal sealed record CodexTaskRow(
 internal sealed class CodexTracker
 {
     internal sealed record Notice(string Name, bool GoalFinished, long Ended);
-    internal sealed record Result(string Status, string[] Titles, List<Notice> Events);
+    internal sealed record Result(string Status, string[] Titles, List<Notice> Events, CodexActivity[] Activities);
     private sealed record Seen(string Turn, string Goal, long SettlingSince = 0);
     private Dictionary<string, Seen> active = new();
     private readonly Dictionary<(string Thread, string Turn), long> delivered = new();
@@ -197,11 +206,11 @@ internal sealed class CodexTracker
     {
         var next = new Dictionary<string, Seen>();
         var notices = new List<Notice>();
-        var prompts = new List<string>();
-        var running = new List<string>();
-        var waiting = new List<string>();
-        var queued = new List<string>();
-        var unknown = new List<string>();
+        var prompts = new List<CodexTaskRow>();
+        var running = new List<CodexTaskRow>();
+        var waiting = new List<CodexTaskRow>();
+        var queued = new List<CodexTaskRow>();
+        var unknown = new List<CodexTaskRow>();
         long nowMs = now.ToUnixTimeMilliseconds();
         foreach (var item in delivered.Where(pair => pair.Value < nowMs).ToArray())
             delivered.Remove(item.Key);
@@ -214,7 +223,7 @@ internal sealed class CodexTracker
             {
                 // A later queued request may already exist even though the most
                 // recent recorded turn is terminal. Do not resurrect its prompt.
-                if (r.Queued) queued.Add(r.Name);
+                if (r.Queued) queued.Add(r);
                 continue;
             }
             var goalDone = r.GoalState is "complete" or "completed";
@@ -230,7 +239,7 @@ internal sealed class CodexTracker
             {
                 if (!stale)
                 {
-                    prompts.Add(r.Name);
+                    prompts.Add(r);
                     // A user can answer and the same turn can finish between two
                     // reads. Keep the observation even if there is no resumed poll.
                     next[r.Thread] = new(r.Turn, currentGoal ? r.GoalId :
@@ -240,26 +249,26 @@ internal sealed class CodexTracker
             }
             if (r.Waiting || r.GoalState is "paused" or "blocked" or "budgetLimited" or "budget_limited")
             {
-                if (!stale) waiting.Add(r.Name);
+                if (!stale) waiting.Add(r);
                 continue;
             }
             if (r.State == "inProgress")
             {
-                if (stale || r.Turn.Length == 0) { unknown.Add(r.Name); continue; }
-                running.Add(r.Name);
+                if (stale || r.Turn.Length == 0) { unknown.Add(r); continue; }
+                running.Add(r);
                 next[r.Thread] = new(r.Turn, currentGoal && !goalDone ? r.GoalId :
                     observed ? seen!.Goal : "");
                 continue;
             }
             if (r.Queued)
             {
-                queued.Add(r.Name);
+                queued.Add(r);
                 continue;
             }
             if (currentGoal && !goalDone && !stale && r.State == "completed")
             {
                 // The last turn finished but the parent goal is still outstanding.
-                waiting.Add(r.Name);
+                waiting.Add(r);
                 if (observed && seen!.Goal == r.GoalId && Math.Abs(now.ToUnixTimeSeconds() - r.Ended) <= 45)
                     next[r.Thread] = seen;
                 continue;
@@ -268,7 +277,7 @@ internal sealed class CodexTracker
                 stale || !observed || r.Ended > now.ToUnixTimeSeconds() + 2 || now.ToUnixTimeSeconds() - r.Ended > 45)
             {
                 if (r.State != "completed" && !stale)
-                    unknown.Add(r.Name);
+                    unknown.Add(r);
                 continue;
             }
             bool finished = currentGoal && goalDone && seen!.Goal == r.GoalId;
@@ -285,10 +294,24 @@ internal sealed class CodexTracker
             notices.Add(new(r.Name, finished, r.Ended));
         }
         active = next;
-        var titles = prompts.Concat(running).Concat(waiting).Concat(queued).Concat(unknown).ToArray();
+        var activities = new List<CodexActivity>();
+        var labels = new List<string>();
+        void Append(IEnumerable<CodexTaskRow> items,string state,bool timed=false){
+            foreach(var item in items){
+                DateTimeOffset? began=timed&&item.Started>0&&item.Started<=now.ToUnixTimeSeconds()?
+                    DateTimeOffset.FromUnixTimeSeconds(item.Started):null;
+                activities.Add(new(state,began));
+                labels.Add(item.Name);
+            }
+        }
+        Append(prompts,CodexState.InputStatus,true);
+        Append(running,"正在执行",true);
+        Append(waiting,"等待响应");
+        Append(queued,"排队中");
+        Append(unknown,"状态待确认");
         var status = prompts.Count > 0 ? CodexState.InputStatus :
             running.Count > 0 ? "正在执行" : waiting.Count > 0 ? "等待响应" :
             queued.Count > 0 ? "排队中" : unknown.Count > 0 ? "状态待确认" : "暂无任务";
-        return new(status, titles, notices);
+        return new(status, labels.ToArray(), notices, activities.ToArray());
     }
 }
