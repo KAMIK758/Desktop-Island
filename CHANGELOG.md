@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.4.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.3) · 桌面顶边也能唤起
+
+- 桌面、平铺、普通和最大化窗口均可从胶囊正上方触发预览。
+- 按各屏缩放独立处理顶边命中，保留最大化窗口下的中键切换。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.4.3) · [与 v1.4.2 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.4.2...v1.4.3)
+
 ## [v1.4.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.4.2) · 切换至系统截图工具
 
 - 截图按钮调用 Windows 原生截图栏，由系统管理模式、复制和自动保存。

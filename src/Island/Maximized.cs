@@ -25,7 +25,10 @@ internal partial class Notch
     WinEvent? destroyCallback;
     bool UseSlim=>maxOwner.Valid&&leader.windowChoices.TryGetValue(maxOwner,out bool slim)?slim:prefs.MaxSlim;
     bool CanChoose=>desktop==Desktop.Slim&&maxOwner.Valid&&!opened&&!modal&&!dragging;
-    bool EdgeActive=>CanChoose&&prefs.Floating&&shape is Shape.Bar or Shape.Compact or Shape.Peek or Shape.Alerts;
+    // Hover belongs to the visible capsule, even on the desktop and over a
+    // tiled window. Only the middle-click override needs a maximized owner.
+    bool EdgeActive=>prefs.Floating&&(desktop is Desktop.Normal or Desktop.Slim)&&
+        !opened&&!modal&&!dragging&&shape is Shape.Bar or Shape.Compact or Shape.Peek or Shape.Alerts;
     void WatchWindowChoices(){
         if(windowChoices.Count==0){
             if(destroyHook!=0)UnhookWinEvent(destroyHook);

@@ -98,7 +98,35 @@ internal partial class Notch
                     await Position(a,work);
                 }
                 await Position(a,new Rect(work.Left+work.Width/4,work.Top,work.Width/2,work.Height/2));
-                Assert(!n.maxOwner.Valid&&n.desktop==Desktop.Normal&&!n.InTopZone(At(0,0)),"Normal window has no extra top detection");
+                Assert(!n.maxOwner.Valid&&n.desktop==Desktop.Normal&&n.shape==Shape.Compact&&!n.CanChoose,
+                    "Desktop summary has no maximized-window choice");
+                var half=n.topWidth/2;
+                Assert(n.OverEdge(real)&&n.InTopZone(At(0,0))&&n.InTopZone(At(half-1,7.99))&&n.InTopZone(At(1-half,0)),
+                    "Desktop capsule receives the top pixel and the whole vertical gap");
+                double scale=GetDpiForWindow(n.handle)/96d;
+                int gapPixels=(int)Math.Ceiling(CapsuleGap*scale);
+                Assert(Enumerable.Range(0,gapPixels).All(row=>n.OverEdge(new(real.X,real.Y+row)))&&
+                    !n.OverEdge(new(real.X,real.Y-1))&&!n.OverEdge(new(real.X,real.Y+gapPixels)),
+                    $"Desktop gap covers exactly {gapPixels} physical rows at {scale:P0}");
+                Assert(monitors.All(m=>m==n||!m.OverEdge(real)),"Top hover stays on the pointer monitor");
+                Assert(!n.InTopZone(At(half+1,0))&&!n.InTopZone(At(-half-1,0))&&!n.InTopZone(At(0,-1))&&
+                    !n.InTopZone(At(0,CapsuleGap))&&!n.OverInteractiveArea(At(0,CapsuleGap+n.end.Height+1)),
+                    "Desktop sides and bottom do not grow");
+                Assert(!n.OverInteractiveArea(At(0,0))&&!n.InDropGap(At(0,0)),
+                    "Top gap passes clicks through until desktop preview");
+                SetDropButton(true);
+                Assert(n.InDropGap(At(0,0))&&!n.OverInteractiveArea(At(0,0)),"Desktop drag bridge still handles files alone");
+                SetDropButton(false);
+                Preview(n,true);
+                Assert(n.shape==Shape.Peek&&n.OverInteractiveArea(At(0,0))&&!n.InTopZone(At(half+1,0))&&n.topWidth==2*half,
+                    "Desktop preview keeps only its original narrow approach bridge");
+                Middle(n,true);
+                Assert(n.peek&&n.choiceFeedbackSlim==null&&windowChoices.Count==1&&!n.CanChoose,
+                    "Middle click on desktop cannot change a window preference");
+                Preview(n,false);
+                await Position(a,new Rect(work.Left+work.Width/4,work.Top,work.Width/2,work.Height));
+                Assert(n.desktop==Desktop.Slim&&!n.maxOwner.Valid&&n.shape==Shape.Bar&&!n.CanChoose&&n.OverEdge(real),
+                    "Tiled window has top hover without a middle-click override");
                 await Position(a,work);
                 Assert(n.maxOwner==key&&!n.UseSlim,"Restore then maximize keeps choice");
                 await Position(a,bounds);
