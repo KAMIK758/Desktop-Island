@@ -13,7 +13,6 @@ internal partial class Notch
     readonly Notch leader;
     readonly List<Notch> members=new();
     Forms.Screen? display;
-    Forms.ToolStripMenuItem? weatherItem;
     DispatcherTimer? displayTimer;
     bool screenCheck,aligning;
     long checkScreensAt;
@@ -126,21 +125,9 @@ internal partial class Notch
     }
     void ShowNotices(){
         Each(n=>{
-            n.messageIcon=leader.messageIcon;
             if(!test&&!n.opened)SetWindowPos(n.handle,-1,0,0,0,0,0x13);
             n.Draw(true,true);
         });
-        leader.Schedule();
-    }
-    void Pin(bool value,bool show)
-    {
-        prefs.PinWeather=value;
-        if(leader.weatherItem!=null)leader.weatherItem.Checked=value;
-        Save();
-        if(show){
-            if(opened)Go(View.Home);
-            else Open(View.Home);
-        }
-        Each(n=>{if(n!=this||!show)n.Draw();});
+        leader.SyncMessagePause();leader.Schedule();
     }
 }

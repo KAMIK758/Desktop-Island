@@ -342,10 +342,21 @@ internal sealed partial class WindowsBridge : IDisposable
         try
         {
             var visual = entry.Notification.Visual;
-            NotificationBinding? binding = null;
-            try { binding = visual.GetBinding(KnownNotificationBindings.ToastGeneric); } catch { }
-            binding ??= visual.Bindings.FirstOrDefault();
-            if (binding != null) return FormatMessage(source, binding.GetTextElements().Select(item => item.Text));
+            NotificationBinding? generic = null;
+            try { generic = visual.GetBinding(KnownNotificationBindings.ToastGeneric); } catch { }
+            var best = (Title: source, Body: "收到新消息");
+            foreach (var binding in visual.Bindings.Prepend(generic))
+            {
+                if (binding == null) continue;
+                try
+                {
+                    var result = FormatMessage(source, binding.GetTextElements().Select(item => item.Text));
+                    if (result.Body != "收到新消息" && (best.Body == "收到新消息" || result.Body.Length > best.Body.Length))
+                        best = result;
+                }
+                catch { }
+            }
+            return best;
         }
         catch { } // Source was confirmed. Missing or nonstandard text still merits a generic alert.
         return (source, "收到新消息");
@@ -407,12 +418,12 @@ internal sealed partial class WindowsBridge : IDisposable
 
     internal static (string Title, string Body) FormatMessage(string app, IEnumerable<string> fields)
     {
-        var parts = fields.Select(t => t?.Trim()).Where(t => !string.IsNullOrEmpty(t)).Take(5).ToArray();
-        if (parts.Length == 0) return (app, "收到新消息");
-        // A single field may contain the entire message. Keep it out of the title so
-        // disabling previews also hides such messages.
-        if (parts.Length == 1) return (app, parts[0] == app ? "收到新消息" : parts[0]!);
-        string title = parts[0] == app ? app : $"{app} · {parts[0]}";
-        return (title, string.Join(" ", parts.Skip(1)));
+        var parts = fields.Select(t => t?.Trim()).Where(t => !string.IsNullOrEmpty(t)).ToList();
+        while (parts.Count > 1 && (parts[0] == app || app == "微信" && parts[0] is "WeChat" or "Weixin"))
+            parts.RemoveAt(0);
+        if (parts.Count == 0) return (app, "收到新消息");
+        // Never expose a single-field notification as a title when previews are disabled.
+        if (parts.Count == 1) return (app, parts[0] == app ? "收到新消息" : parts[0]!);
+        return ($"{app} · {parts[0]}", string.Join("\n", parts.Skip(1)));
     }
 }

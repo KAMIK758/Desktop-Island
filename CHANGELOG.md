@@ -2,6 +2,13 @@
 
 按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
 
+## [v1.2.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.2.0) · 两种轮廓与消息交互
+
+- 常态可选瀑布或胶囊，展开时使用圆角面板。内容自动切换，移除固定天气。
+- 支持同联系人消息合并、悬停暂停计时、点击打开应用，以及喝水和久坐提醒。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.2.0) · [与 v1.1.1 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.1.1...v1.2.0)
+
 ## [v1.1.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.1.1) · 让预览更快一步
 
 - 悬停预览延迟调整为 100 毫秒，点击仍可立即展开。

@@ -90,10 +90,12 @@ internal partial class Notch
         for(int i=0;i<5;i++){
             var bar=new Border{Background=Orange,Width=2.6,Height=play?new[]{7,14,18,11,7}[i]:4,CornerRadius=new(2),Margin=new(1.1,0,1.1,0),VerticalAlignment=VerticalAlignment.Center};
             if(play&&Animate){
-                var a=new DoubleAnimation(4,bar.Height+1,TimeSpan.FromMilliseconds(new[]{310,230,380,240,290}[i])){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,BeginTime=TimeSpan.FromMilliseconds(i*60)};
+                var scale=new ScaleTransform();
+                bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=scale;
+                var a=new DoubleAnimation(4/bar.Height,1,TimeSpan.FromMilliseconds(new[]{310,230,380,240,290}[i])){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,BeginTime=TimeSpan.FromMilliseconds(i*60)};
                 Timeline.SetDesiredFrameRate(a,30);
-                bar.Loaded+=(_,_)=>bar.BeginAnimation(HeightProperty,a);
-                bar.Unloaded+=(_,_)=>bar.BeginAnimation(HeightProperty,null);
+                bar.Loaded+=(_,_)=>scale.BeginAnimation(ScaleTransform.ScaleYProperty,a);
+                bar.Unloaded+=(_,_)=>scale.BeginAnimation(ScaleTransform.ScaleYProperty,null);
             }
             p.Children.Add(bar);
         }

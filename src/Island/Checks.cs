@@ -13,7 +13,7 @@ internal static class Checks
     public static int Run(Application app,string[] args)
     {
         string mode=args.FirstOrDefault()??"ui";
-        if(mode is not ("ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
+        if(mode is not ("cover" or "release" or "ui" or "idle" or "hidden" or "stress" or "online" or "activity" or "codex" or "host" or "displays" or "dualidle" or "dualhidden"))return 2;
         var dir=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"reports",mode)).FullName;
         string log=Path.Combine(dir,"run.txt");
         File.WriteAllText(log,"");
@@ -22,7 +22,7 @@ internal static class Checks
         app.DispatcherUnhandledException+=(_,e)=>{e.Handled=true;Fail(e.Exception);};
         try{
             var window=new Notch(true,mode=="host");
-            if(mode is "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
+            if(mode is "cover" or "displays" or "dualidle" or "dualhidden")window.PrepareDisplayCheck();
             window.Loaded+=async(_,_)=>{
                 try {await window.Check(mode,dir,Log);Log("PASS");app.Shutdown(0);}
                 catch(Exception e){Fail(e);}
@@ -50,6 +50,8 @@ internal partial class Notch
         var sample=new CodexState(true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",["整理装配图纸与明细表","导出本周复习资料"],true);
         var music=new MediaInfo("远山来信","示例歌手",true,TimeSpan.FromSeconds(93),TimeSpan.FromSeconds(228),true,true,true,null);
         void Assert(bool yes,string title){if(!yes)throw new Exception(title);log("OK "+title);}
+        if(kind=="cover"){await CheckCover(log);return;}
+        if(kind=="release"){await CheckRelease(sample,log);return;}
         if(kind=="displays"){await CheckDisplays(sample,music,log);return;}
         if(kind=="host"){
             await Task.Delay(1500);
@@ -95,11 +97,17 @@ internal partial class Notch
             var samples=new List<double>();
             log($"startPrivateMiB={WS():F2}");
             if(kind=="stress"){
-                List<double> frames=new();
+                List<double> frames=new(),movingFrames=new();
+                bool activeFrame=false;
                 double last=0;
                 void Frame(object? sender,EventArgs args){
                     double next=((RenderingEventArgs)args).RenderingTime.TotalMilliseconds;
-                    if(last>0&&next>last)frames.Add(next-last);last=next;
+                    bool active=currentOutline!=end;
+                    if(last>0&&next>last){
+                        frames.Add(next-last);
+                        if(active&&activeFrame)movingFrames.Add(next-last);
+                    }
+                    activeFrame=active;last=next;
                 }
                 CompositionTarget.Rendering+=Frame;
                 for(int i=0;i<100;i++){
@@ -107,7 +115,8 @@ internal partial class Notch
                     if(i%10==9)samples.Add(WS());
                 }
                 CompositionTarget.Rendering-=Frame;
-                frames.Sort();
+                frames.Sort();movingFrames.Sort();
+                if(movingFrames.Count>0)log($"moving={movingFrames.Count} p95={movingFrames[(int)(movingFrames.Count*.95)]:F2} slow>33ms={movingFrames.Count(x=>x>33)}");
                 log($"cycles=100 frames={frames.Count} <=33ms={frames.Count(x=>x<=33)*100.0/frames.Count:F1}% p95={(frames.Count==0?-1:frames[(int)(frames.Count*.95)]):F2}");
                 await Task.Delay(2000);
             }else if(kind=="activity"){

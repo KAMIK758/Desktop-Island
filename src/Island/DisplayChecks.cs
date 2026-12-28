@@ -66,16 +66,18 @@ internal partial class Notch
             Check(!n.hover.IsEnabled,"One-shot hover timer");
             n.peek=true;Joint(n,"Hover");
             n.Open(View.Home);Joint(n,"Click");
+            Check(n.lift.Y==8&&n.currentOutline.Round==1,"Rounded floating panel in both styles");
             n.Collapse();
         }
-        other.Open(View.Home);Click(other,"固定天气");
-        Joint(other,"Pinned weather");
-        Check(peers.All(n=>n.mode==Mode.Weather&&n.prefs.PinWeather),"Weather pinned on all displays");
-        other.Collapse();
-        Each(n=>{n.Music(music);n.Agent(sample);n.Draw(false);});
-        Check(peers.All(n=>n.mode==Mode.Weather&&n.shape==Shape.Compact),"Music and Codex cannot displace pin");
+        Check(peers.All(n=>!n.prefs.Floating),"Waterfall is the default");
+        other.Open(View.Settings);Click(other,"瀑布刘海");other.Collapse();
+        Each(n=>{n.Music(music);n.Agent(sample);n.Draw(false);n.UpdateLayout();});
+        Check(peers.All(n=>n.mode==Mode.Music&&n.shape==Shape.Compact&&n.currentOutline.Round==1&&n.lift.Y==8),"Shared capsule style");
         var restore=JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(prefs))!;
-        Check(restore.PinWeather,"Pin persisted across preference roundtrip");
+        Check(restore.Floating,"Capsule style persisted across preference roundtrip");
+        other.Open(View.Settings);Click(other,"胶囊刘海");other.Collapse();
+        Each(n=>{n.Draw(false);n.UpdateLayout();});
+        Check(peers.All(n=>n.currentOutline.Round==0&&n.lift.Y==0),"Restore waterfall on both displays");
         if(other!=this){
             other.desktop=Desktop.Full;other.Draw(false);
             Check(other.shape==Shape.Hidden&&shape==Shape.Compact,"Independent monitor hiding");
@@ -83,10 +85,10 @@ internal partial class Notch
         Notify("微信 · 测试","合并",0);Notify("已接通电源","",1);
         Check(peers.All(n=>n.shape==Shape.Alerts&&n.logic.Message?.Count==1&&n.logic.Status!=null),"Single merged event on each screen");
         logic.Clear();Each(n=>n.Draw(false));
-        Check(peers.All(n=>n.mode==Mode.Weather),"Restore pinned weather after alert");
+        Check(peers.All(n=>n.mode==Mode.Music),"Restore automatic mode after alert");
         other.desktop=Desktop.Slim;other.Draw(false);Check(other.shape==Shape.Bar,"Slim in maximized mode");
         prefs.MaxSlim=false;other.Draw(false);Check(other.shape==Shape.Compact,"Show summary when maximized");
-        other.desktop=Desktop.Normal;other.Open(View.Home);Click(other,"恢复自动");
+        other.desktop=Desktop.Normal;other.Open(View.Home);
         Check(peers.All(n=>n.mode==Mode.Music),"Return to automatic mode");
         Joint(other,"Music");
         var cached=prefs.Cached!;

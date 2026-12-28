@@ -35,7 +35,8 @@ static class Smoke
         Assert("other app skipped", WindowsBridge.MessageSource("sample", "hello") == null);
         Assert("one-field sender privacy", WindowsBridge.FormatMessage("微信", ["私信内容"]) == ("微信","私信内容"));
         Assert("two-field message", WindowsBridge.FormatMessage("QQ", ["演示用户", "测试正文"]) == ("QQ · 演示用户","测试正文"));
-        Assert("multi-field", WindowsBridge.FormatMessage("QQ", ["演示用户", "第一行", "第二行"]) == ("QQ · 演示用户","第一行 第二行"));
+        Assert("multi-field", WindowsBridge.FormatMessage("QQ", ["演示用户", "第一行", "第二行"]) == ("QQ · 演示用户","第一行\n第二行"));
+        Assert("all notification text",WindowsBridge.FormatMessage("微信",["微信","小林","1","2","3","4","5","6","7"])==("微信 · 小林","1\n2\n3\n4\n5\n6\n7"));
         Assert("blank message", WindowsBridge.FormatMessage("QQ", []) == ("QQ","收到新消息"));
         int Q(State state) => WindowsBridge.Priority(@"C:\Sample\QQMusic\QQMusic.exe", null, state);
         int Music(State state) => WindowsBridge.Priority("Sample", MediaPlaybackType.Music, state);

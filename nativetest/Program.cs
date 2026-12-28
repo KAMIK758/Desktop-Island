@@ -133,8 +133,8 @@ static class Integration
         }
         Weather(place);
         Go("Home");Image(win,shell,"forecast");
-        Call(win,"Pin",true,true);Image(win,shell,"pinned");
-        Call(win,"Pin",false,true);Call(win,"Collapse");Image(win,shell,"weather");
+        await (Task)Call(win,"LoadApps")!;
+        Call(win,"Collapse");Image(win,shell,"weather");
         object Tasks(string first)=>New("CodexState",true,"本周剩余 72%","5 小时剩余 86%   ·   19:40 重置\n本周剩余 72%   ·   周五 18:00 重置","正在执行",new[]{first,"导出本周复习资料"},true);
         var sample=Tasks("整理装配图纸与明细表");
         Put("agent",sample);Image(win,shell,"coding");Call(win,"Open",Id("Home"));Image(win,shell,"tasks");
@@ -144,12 +144,22 @@ static class Integration
         Call(win,"Notify","微信 · 小林","图纸收到了，明天一起看。",0);Call(win,"Notify","已接通电源   72%","",1);
         Image(win,shell,"notices");
         Call(Get(win,"logic"),"Clear");
+        Call(win,"Notify","微信 · 小林","周五下午 3 点一起核对装配图，地点还是上次的教室。记得带上新版的明细表和图纸，方便现场核查。",0);
+        Call(win,"Notify","微信 · 小林","另外，图号 03 的尺寸也改过了。",0);
+        Call(win,"Notify","QQ · 课程小组","复习提纲已上传。",0);
+        Image(win,shell,"chat");
+        Call(Get(win,"logic"),"Expire",Environment.TickCount64+6000);
+        Image(win,shell,"pending");
+        Call(Get(win,"logic"),"Clear");
         Call(win,"Open",Id("Shelf"));
         files.Add(a);files.Add(renamed);
         Image(win,shell,"shelf-full");files.Clear();Go("Clipboard");
         Put("clipboard",new[]{"设计图纸已导出","今天 15:30 和小组成员一起核对装配尺寸"});Put("clipStatus","");
         Image(win,shell,"clipboard");
         Go("Tools");Image(win,shell,"tools");Go("Settings");Put("startup","已关闭");Image(win,shell,"settings");
+        Go("Wellness");Image(win,shell,"wellness");
+        prefs.GetType().GetProperty("BannerText")!.SetValue(prefs,true);
+        prefs.GetType().GetProperty("MessagesEnabled")!.SetValue(prefs,true);
         Go("Messages");Image(win,shell,"messages");
         Yes(Directory.GetFiles(root,"*.png").Length>=10,"Live rendered pages");
 
@@ -190,9 +200,10 @@ static class Integration
         }
         Put("media",null!);
         Pair("codex");
-        Call(win,"Pin",true,true);
-        Pair("pinned-codex");
-        Call(win,"Pin",false,true);
+        prefs.GetType().GetProperty("Floating")!.SetValue(prefs,true);
+        Call(win,"Collapse");Image(win,shell,"capsule");
+        Pair("capsule-codex");
+        prefs.GetType().GetProperty("Floating")!.SetValue(prefs,false);
         Weather(New("Place","新疆维吾尔自治区 · 巴音郭楞蒙古自治州 · 库尔勒市",41.7,86.1,false));
         Put("agent",Tasks("整理装配图纸与明细表，逐一核对零部件编号、材料和装配尺寸并导出打印版"));
         Pair("long");

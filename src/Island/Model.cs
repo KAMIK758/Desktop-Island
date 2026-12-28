@@ -5,7 +5,7 @@ using Windows.Devices.Geolocation;
 
 namespace Island;
 
-internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player, Messages }
+internal enum View { Home, Shelf, Clipboard, Tools, Settings, Location, Player, Messages, Wellness }
 internal enum Mode { Weather, Codex, Music }
 internal enum Desktop { Normal, Slim, Full, Moving }
 internal enum Shape { Hidden, Bar, Compact, Peek, Panel, Alerts }
@@ -31,7 +31,12 @@ internal sealed class Preferences
     public bool Dnd {get;set;}
     public bool Body {get;set;}=true;
     public bool MessagesEnabled {get;set;}
-    public bool PinWeather {get;set;}
+    public bool Floating {get;set;}
+    public bool BannerText {get;set;}
+    public bool StretchEnabled {get;set;}=true;
+    public bool WaterEnabled {get;set;}=true;
+    public int StretchMinutes {get;set;}=50;
+    public int WaterMinutes {get;set;}=60;
     public bool MaxSlim {get;set;}=true;
     public bool WeChatFallback {get;set;}=true;
     public bool MessageTipSeen {get;set;}
@@ -51,7 +56,10 @@ internal sealed class Preferences
     {
         try {
             var p=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(ConfigPath));
-            if(p!=null && p.Launch!=null){ p.Hotkey=Math.Clamp(p.Hotkey,0,3); return p; }
+            if(p!=null && p.Launch!=null){ p.Hotkey=Math.Clamp(p.Hotkey,0,3);
+                p.StretchMinutes=Math.Clamp(p.StretchMinutes,5,180);
+                p.WaterMinutes=Math.Clamp(p.WaterMinutes,5,180);
+                return p; }
         } catch {}
         return new();
     }
@@ -146,25 +154,90 @@ internal sealed class Shelf
         if(effect==System.Windows.DragDropEffects.Copy)foreach(var f in sent.ToArray())Files.Remove(f);
     }
 }
+internal enum ChatApp { WeChat, QQ }
+[Flags] internal enum BreakType { None=0, Stretch=1, Water=2 }
 internal sealed record Notice(string Title,string Body,long Until,int Count=1);
+internal sealed record ChatNotice(ChatApp App,string Title,string Body,long Until,int Count,bool Generic,bool Demo,int LatestLength)
+{
+    public string AppName=>App==ChatApp.QQ?"QQ":"微信";
+    public string Sender=>Title.StartsWith(AppName+" · ",StringComparison.Ordinal)?Title[(AppName.Length+3)..]:AppName;
+}
 internal sealed class Logic
 {
     public bool Quiet;
-    public Notice? Message,Status,TaskDone;
-    public bool Alerts=>Message!=null||Status!=null||TaskDone!=null;
-    public void Clear()=>Message=Status=TaskDone=null;
+    public Notice? Status,TaskDone;
+    public BreakType Reminder {get;private set;}
+    long breakUntil;
+    public const int ChatDuration=5000;
+    readonly List<ChatNotice> messages=new();
+    readonly HashSet<ChatApp> pending=new();
+    long? pausedAt;
+    public bool Paused=>pausedAt!=null;
+    public IReadOnlyList<ChatNotice> Messages=>messages;
+    public ChatNotice? Message=>messages.FirstOrDefault();
+    public IReadOnlySet<ChatApp> Pending=>pending;
+    public bool HasChats=>messages.Count>0||pending.Count>0;
+    public bool Alerts=>messages.Count>0||Status!=null||TaskDone!=null||Reminder!=BreakType.None;
+    public void ClearChats(){messages.Clear();pending.Clear();pausedAt=null;}
+    public void Clear(){ClearChats();Status=TaskDone=null;Reminder=BreakType.None;}
+    public long NextExpiry(){
+        var next=Math.Min(Status?.Until??long.MaxValue,TaskDone?.Until??long.MaxValue);
+        if(Reminder!=BreakType.None)next=Math.Min(next,breakUntil);
+        if(!Paused)foreach(var c in messages)next=Math.Min(next,c.Until);
+        return next;
+    }
+    public void PauseChats(bool on,long now){
+        if(on&&messages.Count>0){pausedAt??=now;return;}
+        if(pausedAt is not long start)return;
+        for(int i=0;i<messages.Count;i++)messages[i]=messages[i] with{Until=messages[i].Until+Math.Max(0,now-start)};
+        pausedAt=null;
+    }
+    public bool Opened(ChatApp app){
+        bool changed=pending.Remove(app);
+        if(messages.RemoveAll(m=>m.App==app)!=0)changed=true;
+        if(messages.Count==0)pausedAt=null;
+        return changed;
+    }
+    public ChatNotice? Chat(string title,string body,long now,bool generic=false,bool demo=false,ChatNotice? replace=null){
+        if(Quiet)return null;
+        Expire(now);
+        var app=title=="QQ"||title.StartsWith("QQ · ",StringComparison.Ordinal)?ChatApp.QQ:ChatApp.WeChat;
+        int count=replace?.Count??1,latest=body.Length;
+        if(replace!=null&&replace.App==app)messages.Remove(replace);
+        // An entry with no sender is not a contact. Never merge unrelated senders or apps.
+        var known=title.Contains(" · ")&&!generic;
+        int i=known?messages.FindIndex(m=>m.App==app&&m.Title==title&&!m.Generic&&m.Demo==demo):-1;
+        if(i>=0){
+            var prior=messages[i];messages.RemoveAt(i);
+            count+=prior.Count;
+            if(body.Length>0&&prior.Body.Length>0)body=body+"\n"+prior.Body;
+        }
+        var item=new ChatNotice(app,title,body,(pausedAt??now)+ChatDuration,count,generic,demo,latest);
+        messages.Insert(0,item);
+        return item;
+    }
+    public void Remind(BreakType kind,long now){
+        if(Quiet||kind==BreakType.None)return;
+        Reminder|=kind;breakUntil=now+9000;
+    }
+    public void DismissBreak(BreakType kind)=>Reminder&=~kind;
     public void Notify(string title,string body,int channel,long now){
         if(Quiet)return;
         Expire(now);
-        if(channel==0)Message=new(title,body,now+4000,(Message?.Count??0)+1);
+        if(channel==0)Chat(title,body,now);
         else if(channel==1)Status=new(title,body,now+2000);
         else TaskDone=new(title,body,now+4000,TaskDone?.Title==title?TaskDone.Count+1:1);
     }
     public bool Expire(long now){
         bool dirty=false;
-        if(Message?.Until<=now){Message=null;dirty=true;}
+        if(!Paused)for(int i=messages.Count-1;i>=0;i--){
+            var m=messages[i];if(m.Until>now)continue;
+            if(!m.Demo)pending.Add(m.App);
+            messages.RemoveAt(i);dirty=true;
+        }
         if(Status?.Until<=now){Status=null;dirty=true;}
         if(TaskDone?.Until<=now){TaskDone=null;dirty=true;}
+        if(Reminder!=BreakType.None&&breakUntil<=now){Reminder=BreakType.None;dirty=true;}
         return dirty;
     }
     public static Mode Choose(bool music,bool app)=>music?Mode.Music:app?Mode.Codex:Mode.Weather;

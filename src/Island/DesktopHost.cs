@@ -67,11 +67,10 @@ internal partial class Notch : Window
             Each(n=>{n.moving=evt==10;n.PollDesktop();});
         };
         if(!test)hook=SetWinEventHook(10,11,0,moveHook,0,0,2);
+        if(!test){StartDesktopEvents();_ = LoadApps();}
         ConfigureHotkey();
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("打开灵动岛",null,(_,_)=>AtMouse().Open(View.Home));
-        weatherItem=new Forms.ToolStripMenuItem("固定天气",null,(_,_)=>AtMouse().Pin(!prefs.PinWeather,true)){Checked=prefs.PinWeather};
-        menu.Items.Add(weatherItem);
         quietItem=new Forms.ToolStripMenuItem("勿扰模式",null,(_,_)=>Mute()) {Checked=prefs.Dnd};
         menu.Items.Add(quietItem);
         menu.Items.Add("微信与 QQ 通知",null,(_,_)=>AtMouse().Open(View.Messages));
@@ -102,7 +101,8 @@ internal partial class Notch : Window
     {
         closing=true;
         tick.Stop(); hover.Stop(); expiry.Stop();
-        if(leader!=this){leader.members.Remove(this);return;}
+        if(leader!=this){leader.members.Remove(this);leader.SyncMessagePause();return;}
+        StopDesktopEvents();
         foreach(var child in members.ToArray())if(child!=this)child.Close();
         StopFallback();
         displayTimer?.Stop();
@@ -132,8 +132,7 @@ internal partial class Notch : Window
         return 0;
     }
     bool OnIsland(Point p){
-        var xy=TranslatePoint(p,shell);
-        return shell.Visibility==Visibility.Visible && shell.Clip?.FillContains(xy)==true;
+        return frame.IsHitTestVisible&&frame.Visibility==Visibility.Visible&&frame.Clip.FillContains(TranslatePoint(p,frame));
     }
     void SetPosition()=>AlignWindow();
     Desktop Detect()=>InspectDesktop();

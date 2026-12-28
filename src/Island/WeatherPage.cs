@@ -17,7 +17,7 @@ internal partial class Notch
         leader.weatherRequest++;searchId++;leader.weatherBusy=false;leader.offline=false;
         prefs.AskLocation=false;prefs.Place=p;prefs.Cached=null;
         cityNotice="";cityQuery="";matches=null;
-        if(view==View.Location&&opened){Pin(true,true);}else Save();
+        Save();
         WeatherChanged();_=leader.RefreshWeather();
     }
     async Task RefreshWeather(){
@@ -104,7 +104,7 @@ internal partial class Notch
         q.TextChanged+=(_,_)=>cityQuery=q.Text;
         q.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;Search();}};
         var p=Stack(Split(Stack(Text(prefs.Place?.Label??"尚未选择",15,White,true,190),Space(0,3),Text(Current is {} w?w.Name+"  "+w.Temp:WeatherLabel,12,Gold)),Btn(Text(locating?"定位中…":prefs.AskLocation?"使用当前位置":"重新定位",13,Mint),Locate,Selection)),Space(0,10),
-            Text("选定地点后固定天气。定位坐标仅保留一位小数。",12,Grey),Space(0,7),
+            Text("定位坐标仅保留一位小数，选定后各屏幕同步。",12,Grey),Space(0,7),
             Row(q,Space(9),Btn(Text("搜索",13,Ink,true),Search,Mint,null,73,32)),Space(0,8));
         if(cityNotice!="")p.Children.Add(MarginOf(Text(cityNotice,12,Orange),0,0,0,6));
         var cities=new WrapPanel{Width=336};

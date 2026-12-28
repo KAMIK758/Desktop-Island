@@ -9,11 +9,13 @@ namespace Island;
 internal partial class Notch
 {
     const string TipTitle="微信提醒未开启";
-    int shellMessage, pendingGeneration;
+    int shellMessage;
+    volatile int pendingGeneration;
+    readonly HashSet<nint> activeBanners=new();
     bool shellListening,pendingFallback;
     long lastNative=-10000,lastFallback=-10000,nextHookCheck;
     string lastSignal="";
-    Notice? fallbackNotice;
+    ChatNotice? fallbackNotice;
     WinEvent? bannerCallback;
     readonly Dictionary<uint,nint> bannerHooks=new();
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]static extern int RegisterWindowMessage(string text);
@@ -46,8 +48,7 @@ internal partial class Notch
     void ScanWeChat(){
         nextHookCheck=Now+12000;
         if(!CanFallback||(test&&!screenCheck))return;
-        // WINEVENT_OUTOFCONTEXT. Only watch window-show events from local Weixin/WeChat.
-        // No window text, accessibility contents, message databases or screenshots are read.
+        // Observe only WeChat's window-show signal. An additional opt-in controls popup text.
         bannerCallback??=(_,_,hwnd,obj,child,_,_)=>{
             if(!test&&obj==0&&child==0&&CanFallback)Ui(()=>WechatSignal(hwnd,true));
         };
@@ -71,7 +72,8 @@ internal partial class Notch
         }catch{}
     }
     static bool BannerCandidate(string cls,long flags,double width,double height,double right,double bottom,double top){
-        if(cls is "WeChatNewMessageWnd" or "WeChatToastWnd" or "NewMsgWnd")return true;
+        if(cls is "WeChatNewMessageWnd" or "WeChatToastWnd" or "NewMsgWnd")
+            return width is >=160 and <=560&&height is >=38 and <=245&&width>height;
         bool qt=cls.StartsWith("Qt",StringComparison.Ordinal)&&cls.Contains("QWindow",StringComparison.Ordinal);
         if(!qt || cls.Contains("Popup",StringComparison.OrdinalIgnoreCase)||cls.Contains("Tooltip",StringComparison.OrdinalIgnoreCase))return false;
         // A floating utility menu or conversation window is not a new-message banner.
@@ -85,48 +87,84 @@ internal partial class Notch
             if(pid==0)return;
             using var proc=Process.GetProcessById((int)pid);
             if(proc.ProcessName is not ("Weixin" or "WeChat"))return;
-            if(banner){
-                if(!IsWindowVisible(hwnd)||!GetWindowRect(hwnd,out var r))return;
-                var cls=new StringBuilder(120);GetClassName(hwnd,cls,cls.Capacity);
-                var work=Forms.Screen.FromHandle(hwnd).WorkingArea;
-                var factor=Math.Max(1,GetDpiForWindow(hwnd)/96d);
-                if(!BannerCandidate(cls.ToString(),(long)GetStyle(hwnd,-20),(r.Right-r.Left)/factor,
-                    (r.Bottom-r.Top)/factor,(work.Right-r.Right)/factor,(work.Bottom-r.Bottom)/factor,(r.Top-work.Top)/factor))return;
-            }
-            _=QueueFallback(banner);
+            if(banner)_=InspectBanner(hwnd,pid);
+            else _=QueueFallback(false);
         }catch{}
     }
-    void CancelFallback(){pendingGeneration++;pendingFallback=false;}
+    void CancelFallback(){pendingGeneration++;pendingFallback=false;fallbackNotice=null;}
+    static bool NoDetails(string value){
+        var clean=value.Trim().TrimEnd('。','.','！','!');
+        return clean is "" or "新消息" or "有新消息" or "你收到了一条消息" or "请打开微信查看"||
+            System.Text.RegularExpressions.Regex.IsMatch(clean,@"^(你|您)?(有|收到|收到了)([0-9一二三四五六七八九十多]+条)?(新的?|未读)消息$");
+    }
+    async Task InspectBanner(nint hwnd,uint pid){
+        if(!activeBanners.Add(hwnd))return;
+        int generation=pendingGeneration;
+        try{
+            await Task.Delay(155);
+            if(generation!=pendingGeneration||!CanFallback)return;
+            var banner=IdentifyBanner(hwnd,pid);
+            if(banner==null){
+                await Task.Delay(180);
+                if(generation!=pendingGeneration||!CanFallback)return;
+                banner=IdentifyBanner(hwnd,pid);
+            }
+            if(banner==null)return;
+            if(!chatApps.ContainsKey(ChatApp.WeChat))await LoadApps();
+            if(generation!=pendingGeneration||!CanFallback)return;
+            var result=CanReadBanner?await ReadBanner(banner,generation):null;
+            if(generation!=pendingGeneration||!CanFallback||Now-lastNative<1000)return;
+            if(result==null||!CanReadBanner){await QueueFallback(true);return;}
+            var prior=fallbackNotice is {Generic:true}?fallbackNotice:null;
+            fallbackNotice=logic.Chat(result.Title,result.Body,Now,replace:prior);
+            lastFallback=Now;
+            lastSignal=$"微信{result.Method}  ·  {DateTime.Now:HH:mm}";
+            ShowNotices();
+        }catch{if(generation==pendingGeneration)await QueueFallback(true);}
+        finally{activeBanners.Remove(hwnd);}
+    }
     async Task QueueFallback(bool banner){
-        if(!CanFallback||pendingFallback||Now-lastNative<3800||Now-lastFallback<6500)return;
-        int gen=++pendingGeneration;pendingFallback=true;
-        await Task.Delay(1250);
+        if(!CanFallback||pendingFallback||Now-lastNative<1800||Now-lastFallback<3000)return;
+        int gen=pendingGeneration;pendingFallback=true;
+        await Task.Delay(banner?480:1250);
         if(gen!=pendingGeneration)return;
         pendingFallback=false;
-        if(!CanFallback||Now-lastNative<3800||logic.Message!=null)return;
+        if(!CanFallback||Now-lastNative<1800||Now-lastFallback<3000||logic.Messages.Any(m=>m.App==ChatApp.WeChat))return;
         lastFallback=Now;
-        lastSignal=(banner?"微信弹窗":"微信任务栏闪烁")+$"  ·  {DateTime.Now:HH:mm}";
-        messageIcon=null;
-        logic.Notify("微信 · 有新提醒","请打开微信查看",0,Now);
-        fallbackNotice=logic.Message;
+        lastSignal=(banner?"微信弹窗 · 无可用正文":"微信闪烁 · 无可用正文")+$"  ·  {DateTime.Now:HH:mm}";
+        fallbackNotice=logic.Chat("微信 · 有新提醒",prefs.Body?"请打开微信查看":"",Now,generic:true);
         ShowNotices();
     }
     void ReceiveMessage(string title,string body){
         if(!prefs.MessagesEnabled||prefs.Dnd||closing)return;
-        if(bridge.LastMessageSource=="微信"||title.StartsWith("微信",StringComparison.Ordinal)){
-            CancelFallback();lastNative=Now;
-            lastSignal=$"微信系统通知  ·  {DateTime.Now:HH:mm}";
-            if(fallbackNotice==logic.Message)logic.Message=null;
-            fallbackNotice=null;
-        }
-        messageIcon=bridge.LastMessageIcon;
-        Notify(title,prefs.Body?body:"",0);
+        var app=bridge.LastMessageSource=="微信"||title.StartsWith("微信",StringComparison.Ordinal)?ChatApp.WeChat:ChatApp.QQ;
+        if(bridge.LastMessageIcon!=null)toastIcons[app]=bridge.LastMessageIcon;
+        if(!test&&!chatApps.ContainsKey(app))_=LoadApps();
+        bool generic=NoDetails(body);
+        ChatNotice? replacement=null;
+        if(app==ChatApp.WeChat){
+            if(fallbackNotice is {} prior&&logic.Messages.Contains(prior)){
+                if(!prior.Generic&&generic)return;
+                if(prior.Generic||Now-lastFallback<2000&&(prior.Title==title||prior.Body==body||title=="微信"||prior.Title=="微信")){
+                    if(!prior.Generic&&prior.Count>1){
+                        // Keep the earlier texts in a merged card when the native copy arrives.
+                        if(prior.LatestLength<prior.Body.Length)body+=prior.Body[prior.LatestLength..];
+                    }
+                    replacement=prior;
+                }
+            }
+            if(!generic){CancelFallback();lastNative=Now;}
+            lastSignal=$"微信系统通知{(generic?" · 无可用正文":"")}  ·  {DateTime.Now:HH:mm}";
+        }else lastSignal=$"QQ 系统通知  ·  {DateTime.Now:HH:mm}";
+        var chat=logic.Chat(title,prefs.Body?body:"",Now,generic,replace:replacement);
+        if(app==ChatApp.WeChat&&generic){fallbackNotice=chat;lastFallback=Now;}
+        ShowNotices();
     }
     void UpdateMessages(){
         leader.CancelFallback();
         bridge.SetQuiet(prefs.Dnd||!prefs.MessagesEnabled);
         leader.SetupFallback();
-        logic.Message=null;
+        logic.ClearChats();leader.Schedule();
         Save();Each(n=>n.Draw());
     }
     async void EnableMessages(){
@@ -171,16 +209,27 @@ internal partial class Notch
             },granted),
             LineItem("微信兼容提醒",prefs.WeChatFallback?"已开启":"已关闭",()=>{prefs.WeChatFallback=!prefs.WeChatFallback;UpdateMessages();},prefs.WeChatFallback),
             LineItem("显示消息正文",prefs.Body?"完整模式":"仅标题",()=>{prefs.Body=!prefs.Body;UpdateMessages();},prefs.Body),
+            LineItem("微信弹窗文字",!prefs.Body?"需完整模式":!prefs.WeChatFallback?"需兼容提醒":prefs.BannerText?"本机识别已开":"开启本机识别",()=>{
+                if(!prefs.Body||!prefs.WeChatFallback)return;
+                prefs.BannerText=!prefs.BannerText;UpdateMessages();
+            },prefs.BannerText&&prefs.Body&&prefs.WeChatFallback),
             MarginOf(Box(Stack(receiveText,Space(0,4),watchText)),0,5,0,8));
         var note=Text("",12,Grey);note.TextWrapping=TextWrapping.Wrap;note.LineHeight=18;
-        note.Text="系统通知可显示正文。兼容提醒只识别微信闪烁或弹窗，不读取聊天内容。共享屏幕时可开启勿扰。";
+        note.Text="优先展示系统通知。弹窗文字仅在完整模式下读取微信新消息弹窗，可在本机识别画面，不保存。只有闪烁信号或微信隐藏正文时，仅能提示。";
         p.Children.Add(note);
-        p.Children.Add(MarginOf(Split(Btn(Text("系统通知设置",12),()=>Launch("ms-settings:notifications"),Muted),
-            Btn(Text(prefs.Dnd?"关闭勿扰":enabled?"测试岛上提醒":"开启同步",12,Mint),()=>{
-                if(prefs.Dnd){Mute();return;}
-                if(!prefs.MessagesEnabled){EnableMessages();return;}
-                Collapse();leader.messageIcon=null;Notify("微信 · 本地测试","仅测试显示，未向微信发送消息。",0);
-            },Selection)),0,8));
+        void Demo(ChatApp kind){
+            if(prefs.Dnd){Mute();return;}
+            if(!prefs.MessagesEnabled){EnableMessages();return;}
+            var app=InstalledChat.Name(kind);
+            Collapse();
+            logic.Chat(app+" · 本地测试",prefs.Body?$"这是本机演示，点击可打开{app}。未向任何人发送消息。":"",Now,demo:true);
+            ShowNotices();
+        }
+        Button TestButton(ChatApp app,string label)=>Btn(Row(ChatIcon(app,18),Space(6),Text(label,12,White)),
+            ()=>Demo(app),Muted,label,106,33);
+        var demo=enabled&&!prefs.Dnd?Row(TestButton(ChatApp.WeChat,"测试微信"),Space(6),TestButton(ChatApp.QQ,"测试 QQ")):
+            Row(Btn(Text(prefs.Dnd?"关闭勿扰":"开启同步",12,Mint),()=>Demo(ChatApp.WeChat),Selection));
+        p.Children.Add(MarginOf(Split(Btn(Text("系统通知设置",12,Grey),()=>Launch("ms-settings:notifications"),Muted,"系统通知设置",122,33),demo),0,8));
         RefreshMessageStatus();
         return p;
     }
