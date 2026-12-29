@@ -4,6 +4,7 @@
 
 | 版本 | 变化 | 源码 | 安装程序与校验值 |
 | --- | --- | --- | --- |
+| [v1.6.2](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.2) | 同步 Codex 后台任务的最新额度 | [ZIP](https://github.com/KAMIK758/Desktop-Island/archive/refs/tags/v1.6.2.zip) | [发布页](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.2) |
 | [v1.6.1](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.1) | 统一 Codex 任务完成提醒 | [ZIP](https://github.com/KAMIK758/Desktop-Island/archive/refs/tags/v1.6.1.zip) | [发布页](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.1) |
 | [v1.6.0](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.0) | 接上另一块屏幕，继续工作 | [ZIP](https://github.com/KAMIK758/Desktop-Island/archive/refs/tags/v1.6.0.zip) | [发布页](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.0) |
 | [v1.5.2](https://github.com/KAMIK758/Desktop-Island/tree/v1.5.2) | 水滴合并更自然 | [ZIP](https://github.com/KAMIK758/Desktop-Island/archive/refs/tags/v1.5.2.zip) | [发布页](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.5.2) |
