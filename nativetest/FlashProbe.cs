@@ -18,7 +18,7 @@ static partial class Integration
             await RenderTurn(main,195);
             System.Threading.Thread.Sleep(lag);
             var watch=Stopwatch.StartNew();
-            Call(main,"Notify","Codex 已回复","本机演示",4);
+            Call(main,"Notify","Codex 任务完成","本机演示",4);
             foreach(var w in CurrentWindows(main))w.UpdateLayout();
             long entered=watch.ElapsedMilliseconds;
             var spans=peers.Select(_=>new List<long>()).ToArray();

@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/KAMIK758/Desktop-Island/releases/latest"><strong>下载 Windows 版</strong></a> ·
   <a href="#快速上手">快速上手</a> ·
-  <a href="CHANGELOG.md">29 个版本</a> ·
+  <a href="CHANGELOG.md">30 个版本</a> ·
   <a href="BUILDING.md">从源码构建</a> ·
   <a href="#支持项目">支持项目</a>
 </p>
@@ -51,6 +51,8 @@
 
 同时发生多个事件时，当前卡片决定光带颜色。短时提醒结束后，会回到仍然有效的状态。
 
+从 [v1.6.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.1) 起，Codex 正常给出最终答复后，灵动岛会留出约 2 秒等候后续操作。若同一会话没有继续执行或排队，卡片会显示「Codex 任务完成」，天蓝色光带闪两次。纯文字回复也适用。等待确认、取消、失败或勿扰时不会发出完成提醒。
+
 ## 隐私
 
 通知内容和任务名可能出现在共享屏幕上。天气查询会把保留一位小数的经纬度发送给 [Open-Meteo](https://open-meteo.com/)，城市搜索会发送输入的城市名。使用前请了解[数据来源与各项权限](PRIVACY.md)。
@@ -59,7 +61,7 @@
 
 [全部发布](https://github.com/KAMIK758/Desktop-Island/releases) · [版本对照表](docs/versions.md) · [更新记录](CHANGELOG.md) · [开发指南](BUILDING.md) · [参与贡献](CONTRIBUTING.md)
 
-仓库包含 v1.0.0 至 v1.6.0 的 29 份历史源码快照，按版本顺序集中导入。每个标签保留相应版本实现，统一清理本地资料、更新发布脚本和说明。公开包由 GitHub 托管的 Windows 环境从对应标签独立构建。提交时间记录整理时间。
+仓库包含 v1.0.0 至 v1.6.0 的 29 份历史源码快照，以及从 v1.6.1 开始的后续更新。历史版本按顺序集中导入，提交时间记录整理时间。每个版本的公开安装包均由 GitHub 托管的 Windows 环境从对应标签独立构建。
 
 项目使用 [GNU GPL 第 3 版](LICENSE)。第三方运行库、商标和天气服务各自的许可与条款见[第三方说明](THIRD_PARTY.md)。本项目为独立开发的桌面工具。
 

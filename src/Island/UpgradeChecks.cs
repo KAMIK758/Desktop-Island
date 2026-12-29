@@ -157,7 +157,7 @@ internal partial class Notch
         Right(Find(page,"打开微信"));Redraw();
         Expect(!logic.HasChats&&logic.Recent.Count==2&&!opened&&glint.Kind==LightKind.Off,"Right click on an unread icon preserves history");
         prefs.SmartDisplays=false;RouteDetails(this);
-        Notify("Codex 已回复","装配图检查",4);logic.Remind(BreakType.Water,Now);logic.Expire(Now+10000);Redraw();
+        Notify("Codex 任务完成","装配图检查",4);logic.Remind(BreakType.Water,Now);logic.Expire(Now+10000);Redraw();
         Open(View.Home);Redraw();Click(page,"最近通知");Redraw();
         Expect(Has(page,"样件")&&Has(page,"装配图")&&Has(page,"喝"),"Review messages, task and wellness events together");
         await Capture(this,"history");

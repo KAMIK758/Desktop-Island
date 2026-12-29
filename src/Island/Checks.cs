@@ -180,7 +180,7 @@ internal partial class Notch
         Open(View.Home);await Snap("tasks");
         Agent(sample with{Titles=Enumerable.Repeat("长任务列表",10).ToArray(),QuotaDetail=string.Join("\n",Enumerable.Repeat("额度详情",6))});
         Music(music with{Playing=false});prefs.Body=true;
-        Notify("微信 · 小林",new string('好',80),0);Notify("已接通电源", "",1);Notify("Codex 已回复","测试",2);
+        Notify("微信 · 小林",new string('好',80),0);Notify("已接通电源", "",1);Notify("Codex 任务完成","测试",4);
         await Snap("combined-full");logic.Clear();Music(null);Agent(sample);
         prefs.Cached=null;WeatherChanged();await Snap("unavailable");
         prefs.Place=null;WeatherChanged();await Snap("no-location");

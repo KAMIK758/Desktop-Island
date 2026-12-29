@@ -18,7 +18,7 @@
 
 ## 源码
 
-此版本由[GitHub 托管的 Windows 构建任务](@RUN@)从对应的历史源码快照重新编译。公开版使用统一发布脚本、脱敏测试数据和项目自有资源。
+此版本由[GitHub 托管的 Windows 构建任务](@RUN@)从对应标签的源码独立编译。公开版使用统一发布脚本、脱敏测试数据和项目自有资源。
 
 [源码 ZIP](https://github.com/KAMIK758/Desktop-Island/archive/refs/tags/@TAG@.zip) · [构建说明](https://github.com/KAMIK758/Desktop-Island/blob/@TAG@/BUILDING.md) · [变更记录](https://github.com/KAMIK758/Desktop-Island/blob/@TAG@/CHANGELOG.md) · [GPL-3.0-only](https://github.com/KAMIK758/Desktop-Island/blob/@TAG@/LICENSE)
 

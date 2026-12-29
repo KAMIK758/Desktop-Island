@@ -203,7 +203,7 @@ internal sealed class Logic
     public Notice? Status,TaskDone,TimerDone;
     public long CompletionUntil {get;private set;}
     public const int CompletionMs=3600;
-    public bool CompletionIsReply=>TaskDone?.Title=="Codex 已回复";
+    public const string CompletionTitle="Codex 任务完成";
     // A shared arrival order is independent of expiry, hover pauses and the
     // clock's resolution. Redrawing a screen cannot create a new arrival.
     long sequence,breakOrder,codexOrder;

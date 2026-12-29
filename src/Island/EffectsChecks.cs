@@ -53,13 +53,13 @@ internal partial class Notch
         ApplyCodex(idle);Notify("普通通知","提示",2);Redraw();
         Assert(ColorIs(LightKind.Off),"Ordinary notification has no completion pulses");
         logic.Clear();
-        Notify("微信 · 测试","提示",0);Notify("Codex 已回复","示例任务",4);Redraw();
-        Assert(ColorIs(LightKind.Completed)&&logic.CompletionUntil>Now&&Leads("Codex 已回复","测试"),
+        Notify("微信 · 测试","提示",0);Notify("Codex 任务完成","示例任务",4);Redraw();
+        Assert(ColorIs(LightKind.Completed)&&logic.CompletionUntil>Now&&Leads("Codex 任务完成","测试"),
             "Newest completion immediately leads active WeChat on both displays");
         Assert(Logic.CompletionMs==3600,"Two slower pulses occupy 3.6 seconds");
         var blueEnd=logic.CompletionUntil;
         Notify("QQ · 测试二","提示",0);Redraw();
-        Assert(ColorIs(LightKind.Notification)&&Leads("测试二","Codex 已回复"),"A later QQ card takes over blue immediately");
+        Assert(ColorIs(LightKind.Notification)&&Leads("测试二","Codex 任务完成"),"A later QQ card takes over blue immediately");
         Acknowledge(ChatApp.QQ);Redraw();
         Assert(ColorIs(LightKind.Completed)&&logic.CompletionUntil==blueEnd,"Quick acknowledgement keeps the same blue deadline");
         logic.Expire(Now+1800);Redraw();
@@ -74,7 +74,7 @@ internal partial class Notch
         Assert(ColorIs(LightKind.Waiting),"Newer unresolved prompt stays orange after the card closes");
         ApplyCodex(idle);Redraw();
         Assert(ColorIs(LightKind.Notification),"Older unread indicator resumes after input clears");
-        Notify("Codex 已回复","示例任务",4);Redraw();
+        Notify("Codex 任务完成","示例任务",4);Redraw();
         Assert(ColorIs(LightKind.Completed),"Pending chat never delays a new pair of flashes");
         logic.Expire(Now+5100);Redraw();Acknowledge(ChatApp.WeChat);Redraw();
         Assert(ColorIs(LightKind.Off)&&logic.CompletionUntil==0,"Reading a chat never replays expired blue");
@@ -90,9 +90,9 @@ internal partial class Notch
             logic.Chat("QQ · 前一条","第二条",instant);Redraw();
             Assert(ColorIs(LightKind.Notification)&&logic.Message?.Count==2&&Leads("前一条","休息一下，喝点水"),"Real merged chat becomes newest");
             var old=logic.Chat("微信 · 有新消息","",instant,generic:true);
-            logic.Notify("Codex 已回复","完成",4,instant);
+            logic.Notify("Codex 任务完成","完成",4,instant);
             logic.Chat("微信 · 补充","正文",instant,replace:old);Redraw();
-            Assert(ColorIs(LightKind.Completed)&&Leads("Codex 已回复","补充"),"Late chat details keep original priority");
+            Assert(ColorIs(LightKind.Completed)&&Leads("Codex 任务完成","补充"),"Late chat details keep original priority");
             logic.Expire(instant+4400);Redraw();
             Assert(ColorIs(LightKind.Notification)&&logic.Paused,"Paused chat restored on expiry");
             logic.Opened(ChatApp.QQ);logic.Opened(ChatApp.WeChat);Redraw();
@@ -100,7 +100,7 @@ internal partial class Notch
             logic.Expire(instant+9500);Redraw();
             Assert(ColorIs(LightKind.Off),"No stale priority after all cards expire");
         }
-        logic.Clear();Notify("倒计时结束","",3);Notify("Codex 已回复","示例任务",4);Mute();Mute();Redraw();
+        logic.Clear();Notify("倒计时结束","",3);Notify("Codex 任务完成","示例任务",4);Mute();Mute();Redraw();
         Assert(ColorIs(LightKind.Off)&&logic.CompletionUntil==0,"DND clears active flashes");
         logic.Clear();
         Notify("Codex 任务完成","测试",4);Redraw();hues.Add(glint.HueColor);

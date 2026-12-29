@@ -1,6 +1,14 @@
 # 版本记录
 
-按语义版本倒序排列。各标签来自对应版本的源码归档。日期以公开导入记录为准。
+按版本倒序排列。v1.0.0 至 v1.6.0 的历史版本按源码归档顺序导入，之后的版本在对应标签下发布。
+
+## [v1.6.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.1) · 统一 Codex 任务完成提醒
+
+- Codex 给出最终答复后，纯文字回复和调用过工具的任务都会显示「Codex 任务完成」，天蓝色光带闪两次。连续检查之间结束的短回复也能识别。
+- 同一会话进入等待操作、继续执行或有消息排队时，取消上一轮的完成提醒。取消、失败和勿扰期间的任务不会补报。
+- 保留约 2 秒的确认时间。完成卡片与无障碍提示使用相同的文字。启动或重新连接时不补报旧任务。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.1) · [与 v1.6.0 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.6.0...v1.6.1)
 
 ## [v1.6.0](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.0) · 接上另一块屏幕，继续工作
 

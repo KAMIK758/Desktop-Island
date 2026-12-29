@@ -171,14 +171,14 @@ static partial class Integration
         // it never activates the actual messaging applications.
         Chat("微信 · 小林","图纸收到了。");
         await Task.Delay(340);
-        Call(win,"Notify","Codex 已回复","装配图检查",4);
+        Call(win,"Notify","Codex 任务完成","装配图检查",4);
         var deadline=(long)logic.GetType().GetProperty("CompletionUntil")!.GetValue(logic)!;
         await ShowSample("priority-reply");
-        Yes(FirstOnBoth("Codex 已回复","小林")&&peers.All(w=>Lamp(w).EndsWith("已回复")&&BlueEdge(w,out _)),
+        Yes(FirstOnBoth("Codex 任务完成","小林")&&peers.All(w=>Lamp(w).EndsWith("Codex 任务完成")&&BlueEdge(w,out _)),
             "New blue rendered above open WeChat cards");
         Chat("QQ · 设计小组","明天一起核对。");
         await ShowSample("priority-chat");
-        Yes(FirstOnBoth("设计小组","Codex 已回复")&&peers.All(w=>Lamp(w).EndsWith("消息提醒")),
+        Yes(FirstOnBoth("设计小组","Codex 任务完成")&&peers.All(w=>Lamp(w).EndsWith("消息提醒")),
             "Later QQ takes over first line and green rim");
         // Reveal blue in the middle of its second crest. A restarted animation
         // would still be completely dark 80 ms after this acknowledgement.
@@ -186,11 +186,11 @@ static partial class Integration
         Call(win,"Acknowledge",App("QQ"));
         foreach(var w in peers){Call(w,"Draw",false,false);w.UpdateLayout();}
         await Task.Delay(85);
-        Yes(FirstOnBoth("Codex 已回复","小林")&&peers.All(w=>BlueEdge(w,out _)),
+        Yes(FirstOnBoth("Codex 任务完成","小林")&&peers.All(w=>BlueEdge(w,out _)),
             "Interrupted completion resumes inside its original second pulse");
         Call(win,"Notify","倒计时结束","",3);
         await ShowSample("priority-timer");
-        Yes(FirstOnBoth("倒计时结束","Codex 已回复")&&peers.All(w=>Lamp(w).EndsWith("倒计时结束")),
+        Yes(FirstOnBoth("倒计时结束","Codex 任务完成")&&peers.All(w=>Lamp(w).EndsWith("倒计时结束")),
             "Timer overrides completion and WeChat");
         ClearNotices();
         foreach(var floating in new[]{true,false}){
@@ -204,8 +204,8 @@ static partial class Integration
             int ordinal=0;
             string Item(string kind,string json="{}")=>$"INSERT INTO thread_items VALUES ('{id}','{turn}','m{++ordinal}','{kind}','{json}',{ordinal});";
             string records=Item("userMessage");
-            for(int n=0;n<counts[0];n++)records+=Item("commandExecution");
-            for(int n=0;n<counts[1];n++)records+=Item("fileChange");
+            if(floating)for(int n=0;n<counts[0];n++)records+=Item("commandExecution");
+            if(floating)for(int n=0;n<counts[1];n++)records+=Item("fileChange");
             History($"DELETE FROM thread_turns; DELETE FROM thread_items; INSERT INTO thread_turns VALUES ('{id}','{turn}',1,'inProgress',{stamp-10},null,null,null);"+records);
             await Poll(0);
             Yes(peers.All(p=>Lamp(p).EndsWith("工作中")),style+" metadata -> running");
@@ -222,14 +222,15 @@ static partial class Integration
             History(Item("agentMessage","{\"phase\":\"final_answer\",\"questions\":null}")+
                 $"UPDATE thread_turns SET status='completed',completed_at={stamp+3},final_agent_item_id='m{ordinal}';");
             await Poll(3);
-            Yes(peers.All(p=>!Lamp(p).EndsWith("已回复")),style+" grace before the final reply");
+            Yes(peers.All(p=>!Lamp(p).EndsWith("Codex 任务完成")),style+" grace before the final reply");
             string olderApp=floating?"WeChat":"QQ";
             Chat(floating?"微信 · 小林":"QQ · 设计小组","测试提醒");
             Call(logic,"Expire",Environment.TickCount64+5100);
             foreach(var w in peers){Call(w,"Draw",false,false);w.UpdateLayout();}
             Yes(peers.All(w=>Lamp(w).EndsWith("消息提醒")),style+" earlier pending "+olderApp);
             await Poll(6);
-            Yes(peers.All(p=>Lamp(p).EndsWith("已回复")),style+" ordinary completed work uses the reply label");
+            Yes(peers.All(p=>Lamp(p).EndsWith("Codex 任务完成")&&Lines((DependencyObject)Get(p,"notices")).Contains("Codex 任务完成")),
+                style+(floating?" tool":" text-only")+" turn shows the same completion card and accessible light");
             var lit=new bool[peers.Length];
             var highs=new int[peers.Length];
             var edges=peers.Select(_=>new List<long>()).ToArray();

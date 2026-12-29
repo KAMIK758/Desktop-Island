@@ -11,9 +11,12 @@ Get-ChildItem -LiteralPath (Join-Path $root 'codextest') -File |
     Copy-Item -Destination $copy
 $fixture = Join-Path $copy 'Synthetic.cs'
 $code = Get-Content -LiteralPath $fixture -Raw
-if (!$code.Contains('File.WriteAllText(file,')) { throw 'Review the archive test adapter for this version.' }
-$timed = $code.Replace('File.WriteAllText(file,','FixtureClock.WriteAllText(file,').Replace('File.AppendAllText(file,','FixtureClock.AppendAllText(file,')
-[IO.File]::WriteAllText($fixture,$timed,[Text.UTF8Encoding]::new($false))
-Copy-Item -LiteralPath "$PSScriptRoot/../../codextest/FixtureClock.cs" -Destination $copy
+if ($code.Contains('File.WriteAllText(file,') -and !(Test-Path -LiteralPath "$copy/FixtureClock.cs")) {
+    $timed = $code.Replace('File.WriteAllText(file,','FixtureClock.WriteAllText(file,').Replace('File.AppendAllText(file,','FixtureClock.AppendAllText(file,')
+    [IO.File]::WriteAllText($fixture,$timed,[Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath "$PSScriptRoot/../../codextest/FixtureClock.cs" -Destination $copy
+} elseif (!$code.Contains('FixtureClock.WriteAllText(file,') -or !(Test-Path -LiteralPath "$copy/FixtureClock.cs")) {
+    throw 'Review the archive test adapter for this version.'
+}
 dotnet run --project (Join-Path $copy 'CodexTest.csproj') -c Release
 if ($LASTEXITCODE) { throw 'Codex synthetic tests failed.' }

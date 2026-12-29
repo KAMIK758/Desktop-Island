@@ -72,11 +72,6 @@ internal static class CodexMetadata
                 ORDER BY last.rollout_ordinal DESC LIMIT 1
               ) WHEN h.status='completed' AND a.item_type='agentMessage'
                 THEN coalesce(json_array_length(a.item_json,'$.questions'),0)>0 ELSE 0 END,
-              CASE WHEN h.status='completed' THEN EXISTS (
-                SELECT 1 FROM hist.thread_items it WHERE it.thread_id=r.id AND it.turn_id=h.turn_id
-                  AND it.item_type IN ('commandExecution','fileChange','mcpToolCall','imageGeneration',
-                                       'dynamicToolCall','webSearch','subAgentActivity')
-              ) ELSE 0 END,
               EXISTS (SELECT 1 FROM queue.queued_items q WHERE q.thread_id=r.id),
               g.goal_id, g.status, g.updated_at_ms
             FROM recent r
@@ -92,7 +87,7 @@ internal static class CodexMetadata
             var label = q.Text(1).Replace('\n', ' ').Replace('\r', ' ').Trim();
             rows.Add(new(q.Text(0), label.Length == 0 ? "Codex 任务" : label, q.Text(2), q.Integer(3),
                 q.Text(4), q.Text(5), q.Integer(6), q.Integer(7), q.Integer(8) == 1, q.Integer(9) == 1,
-                q.Integer(10) == 1, q.Integer(11) == 1, q.Text(12), q.Text(13), q.Integer(14)));
+                q.Integer(10) == 1, q.Text(11), q.Text(12), q.Integer(13)));
         });
         db.Query("COMMIT");
         return new(owner, rows);
