@@ -25,7 +25,6 @@ internal sealed class CodexSource : IDisposable
 {
     public event Action<CodexState>? Changed;
     public event Action<string>? Completed;
-    public event Action<string>? Replied;
 
     private readonly CancellationTokenSource stop = new();
     private readonly CodexTracker tracker = new();
@@ -169,8 +168,7 @@ internal sealed class CodexSource : IDisposable
                 foreach (var e in result.Events)
                 {
                     if (e.Ended <= Interlocked.Read(ref suppressThrough)) continue;
-                    if (e.GoalFinished) Completed?.Invoke(e.Name);
-                    else Replied?.Invoke(e.Name);
+                    Completed?.Invoke(e.Name);
                 }
             }
             return new(true, quota, detail, result.Status, result.Titles, true) {
@@ -190,17 +188,33 @@ internal sealed class CodexSource : IDisposable
 
 internal sealed record CodexTaskRow(
     string Thread, string Name, string File, long UpdatedMs, string Turn, string State,
-    long Started, long Ended, bool Answered, bool Waiting, bool Work, bool Queued,
+    long Started, long Ended, bool Answered, bool Waiting, bool Queued,
     string GoalId, string GoalState, long GoalUpdatedMs);
 
 internal sealed class CodexTracker
 {
-    internal sealed record Notice(string Name, bool GoalFinished, long Ended);
+    internal sealed record Notice(string Name, long Ended);
     internal sealed record Result(string Status, string[] Titles, List<Notice> Events, CodexActivity[] Activities);
-    private sealed record Seen(string Turn, string Goal, long SettlingSince = 0);
+    private sealed record Seen(string Turn, long SettlingSince = 0);
     private Dictionary<string, Seen> active = new();
     private readonly Dictionary<(string Thread, string Turn), long> delivered = new();
-    public void Clear() { active.Clear(); delivered.Clear(); }
+    private readonly Dictionary<string, string> previousTurns = new();
+    private long? previousPollMs;
+    public void Clear() { active.Clear(); delivered.Clear(); previousTurns.Clear(); previousPollMs = null; }
+
+    // A short text turn can start and end between normal reads. Require two
+    // adjacent snapshots from the same desktop and account. The first snapshot
+    // after startup, a read failure or a long gap never replays old answers.
+    private bool NewBetweenPolls(CodexTaskRow row, long nowMs)
+    {
+        if (previousPollMs is not long last || nowMs - last is <= 0 or > 5000 ||
+            row.Turn.Length == 0 || row.UpdatedMs < last || row.Started < last / 1000) return false;
+        bool known = previousTurns.TryGetValue(row.Thread, out var prior);
+        if (known && prior == row.Turn) return false;
+        // Turn timestamps have second precision. For an unknown thread in
+        // the boundary second, only a later end time proves new activity.
+        return known || row.Ended > last / 1000;
+    }
 
     public Result Observe(IReadOnlyList<CodexTaskRow> rows, DateTimeOffset desktopStarted, DateTimeOffset now)
     {
@@ -242,8 +256,7 @@ internal sealed class CodexTracker
                     prompts.Add(r);
                     // A user can answer and the same turn can finish between two
                     // reads. Keep the observation even if there is no resumed poll.
-                    next[r.Thread] = new(r.Turn, currentGoal ? r.GoalId :
-                        observed ? seen!.Goal : "");
+                    next[r.Thread] = new(r.Turn);
                 }
                 continue;
             }
@@ -256,8 +269,7 @@ internal sealed class CodexTracker
             {
                 if (stale || r.Turn.Length == 0) { unknown.Add(r); continue; }
                 running.Add(r);
-                next[r.Thread] = new(r.Turn, currentGoal && !goalDone ? r.GoalId :
-                    observed ? seen!.Goal : "");
+                next[r.Thread] = new(r.Turn);
                 continue;
             }
             if (r.Queued)
@@ -265,35 +277,33 @@ internal sealed class CodexTracker
                 queued.Add(r);
                 continue;
             }
-            if (currentGoal && !goalDone && !stale && r.State == "completed")
-            {
-                // The last turn finished but the parent goal is still outstanding.
-                waiting.Add(r);
-                if (observed && seen!.Goal == r.GoalId && Math.Abs(now.ToUnixTimeSeconds() - r.Ended) <= 45)
-                    next[r.Thread] = seen;
-                continue;
-            }
             if (r.State != "completed" || !r.Answered || r.Ended <= 0 || r.Ended < r.Started ||
-                stale || !observed || r.Ended > now.ToUnixTimeSeconds() + 2 || now.ToUnixTimeSeconds() - r.Ended > 45)
+                stale || r.Ended > now.ToUnixTimeSeconds() + 2 || now.ToUnixTimeSeconds() - r.Ended > 45)
             {
                 if (r.State != "completed" && !stale)
                     unknown.Add(r);
                 continue;
             }
-            bool finished = currentGoal && goalDone && seen!.Goal == r.GoalId;
-            // Ordinary turn/completed only proves that a reply arrived. A separate goal
-            // transition is needed to claim task completion. Suppress user questions,
-            // queue continuations, canceled turns, and work already complete on launch.
-            if (!finished && (currentGoal || seen!.Goal != "" || !r.Work)) continue;
-            if (seen!.SettlingSince == 0 || nowMs - seen.SettlingSince < 2000)
+            // A final answer closes the turn regardless of tool use or goal
+            // bookkeeping. A continuation must still be able to cancel it.
+            if (!observed && !NewBetweenPolls(r, nowMs)) continue;
+            if (!observed || seen!.SettlingSince == 0)
             {
-                next[r.Thread] = seen with { SettlingSince = seen.SettlingSince == 0 ? nowMs : seen.SettlingSince };
+                next[r.Thread] = new(r.Turn, nowMs);
+                continue;
+            }
+            if (nowMs - seen.SettlingSince < 2000)
+            {
+                next[r.Thread] = seen;
                 continue;
             }
             delivered[(r.Thread, r.Turn)] = nowMs + 60_000;
-            notices.Add(new(r.Name, finished, r.Ended));
+            notices.Add(new(r.Name, r.Ended));
         }
         active = next;
+        previousTurns.Clear();
+        foreach (var row in rows) previousTurns[row.Thread] = row.Turn;
+        previousPollMs = nowMs;
         var activities = new List<CodexActivity>();
         var labels = new List<string>();
         void Append(IEnumerable<CodexTaskRow> items,string state,bool timed=false){

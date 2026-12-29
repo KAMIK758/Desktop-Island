@@ -448,8 +448,7 @@ internal partial class Notch
             if(card.Light==LightKind.Wellness){p.Children.Add(BreakNotice());continue;}
             var s=card.Info!;
             if(ReferenceEquals(s,logic.TaskDone)){
-                bool reply=s.Title.EndsWith("已回复")||s.Title==TipTitle;
-                FrameworkElement badge=card.Light==LightKind.Completed?CompletionBadge():Icon(reply?"\uE8F2":"\uE73E",16,Mint);
+                FrameworkElement badge=card.Light==LightKind.Completed?CompletionBadge():Icon(s.Title==TipTitle?"\uE8F2":"\uE73E",16,Mint);
                 p.Children.Add(Row(badge,Space(9),Text(s.Title+(s.Count>1?$" ×{s.Count}":""),13,Mint,true),Space(10),Text(s.Body,13,White,false,p.Width-153)));
             }else if(card.Light==LightKind.Timer){
                 p.Children.Add(Row(Icon("\uE916",17,Coral),Space(10),Text("倒计时结束",13,Coral,true)));

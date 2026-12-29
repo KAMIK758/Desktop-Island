@@ -193,7 +193,7 @@ internal partial class Notch
                 "Changing hue keeps the exact position on the same track");
             await Task.Delay(14);
             Expect(!Animate||sweep!=null&&ReferenceEquals(sweep,originalClock.GetValue(n.glint)),"Tint crossfade never restarts the sweep");
-            n.Agent(idle);logic.Notify("Codex 已回复","示例",4,Now-3400);Redraw();
+            n.Agent(idle);logic.Notify("Codex 任务完成","示例",4,Now-3400);Redraw();
             await Task.Delay(255);logic.Expire(Now);n.Draw(true,true);n.UpdateLayout();
             await Task.Delay(414);logic.Expire(Now);n.Draw(true,true);n.UpdateLayout();
             await Task.Delay(175);

@@ -30,7 +30,7 @@ static partial class Integration
         foreach(bool pill in new[]{true,false}){
             stage("calm",pill,true);
             long now=Environment.TickCount64;
-            Call(logic,"Notify","Codex 已回复","本地演示",4,now-3350);
+            Call(logic,"Notify","Codex 任务完成","本地演示",4,now-3350);
             foreach(var n in CurrentWindows(main)){Call(n,"Draw",true,true);n.UpdateLayout();}
             Call(logic,"Expire",now+278);
             foreach(var n in CurrentWindows(main)){

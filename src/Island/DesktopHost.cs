@@ -106,10 +106,8 @@ internal partial class Notch : Window
     }
     void ConnectCodex(CodexSource source){
         source.Changed+=s=>Ui(()=>ApplyCodex(s));
-        // The tracker emits Replied only for observed work with a final answer.
-        // Both terminal signals flash twice; only an explicit goal claims success.
-        source.Completed+=s=>Ui(()=>Notify("Codex 任务完成",s,4));
-        source.Replied+=s=>Ui(()=>Notify("Codex 已回复",s,4));
+        // All eligible final answers share the same notification and light.
+        source.Completed+=s=>Ui(()=>Notify(Logic.CompletionTitle,s,4));
     }
     void Ui(Action work){if(!closing)Dispatcher.BeginInvoke(()=>{if(!closing)work();});}
     void StopHost()
