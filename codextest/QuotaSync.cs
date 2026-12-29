@@ -102,5 +102,39 @@ internal static class QuotaSync
             "a child outside the first five metadata rows can still update both periods");
         assert(Read(1800) is {Quota:"本周剩余 88%",WeekQuota:null},"an expired short window yields to the week");
         assert(Read(7200).Quota=="额度待更新","a reset never revives an expired balance");
+
+        // Once the renderer is reused its local account mapping can still change.
+        // No other in-memory result should survive this change in ownership.
+        var previousOwner=CodexMetadata.Read(home,now).Owner;
+        sql(".codex-global-state","""
+            UPDATE settings SET value='{"[\"C\",\"D\",\"local\"]":{}}' WHERE scope='electron-owner-atoms:current';
+            """);
+        var replacement=CodexMetadata.Read(home,now);
+        assert(replacement.Owner!=previousOwner && replacement.Rows.All(r=>r.Name!="任务甲"),
+            "account remap is a new scope even with an unchanged renderer");
+        assert(Read(27).Quota=="本周剩余 43%","same-renderer remap selects only the new profile");
+
+        var row=new CodexQuotaFile(mainId,mainFile,ms);
+        var reader=new CodexQuota();
+        (string Quota,string Detail,string? WeekQuota) Balance(int t=0)=>
+            reader.Read(home,[row],now.AddSeconds(t));
+        string Gap(int size)=>new string('x',size)+"\n";
+        FixtureClock.WriteAllText(mainFile,Event(4,-2,9)+Gap(1100000)+Event(2,-50));
+        assert(Balance() is {Quota:"5 小时剩余 91%",WeekQuota:"本周剩余 96%"},
+            "cold read compares event times across large gaps");
+        FixtureClock.AppendAllText(mainFile,Event(6,-1,11)+Gap(80000)+Event(5,-20));
+        assert(Balance().WeekQuota=="本周剩余 94%","same poll can contain a large reply and a stale trailing sample");
+        FixtureClock.AppendAllText(mainFile,Event(7,17,12)+Event(8,32,13));
+        assert(Balance().WeekQuota=="本周剩余 94%","no early publication of future samples");
+        FixtureClock.AppendAllText(mainFile,Gap(72000));
+        assert(Balance(1).WeekQuota=="本周剩余 94%","appending data keeps the pending clock check");
+        assert(Balance(2).WeekQuota=="本周剩余 93%" && Balance(17).WeekQuota=="本周剩余 92%",
+            "each future sample is reconsidered at its eligibility time without a file write");
+        FixtureClock.AppendAllText(mainFile,Event(9,33,14).TrimEnd());
+        assert(Balance(34).WeekQuota=="本周剩余 92%","partial event does not replace the cache");
+        FixtureClock.AppendAllText(mainFile,"\n");
+        assert(Balance(35).WeekQuota=="本周剩余 91%","newline completes a split record");
+        FixtureClock.WriteAllText(mainFile,Event(2,30));
+        assert(Balance(36).Quota=="本周剩余 98%","truncation invalidates the append cache");
     }
 }

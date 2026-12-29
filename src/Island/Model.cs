@@ -210,7 +210,12 @@ internal sealed class Logic
     readonly List<RecentNotice> recent=new();
     public IReadOnlyList<RecentNotice> Recent=>recent;
     public void ClearHistory()=>recent.Clear();
-    public void ForgetTasks()=>recent.RemoveAll(m=>m.Light is LightKind.Completed or LightKind.Waiting);
+    public void ForgetTasks(){
+        recent.RemoveAll(m=>m.Light is LightKind.Completed or LightKind.Waiting);
+        if(TaskDone?.Light==LightKind.Completed)TaskDone=null;
+        if(Status?.Light==LightKind.Waiting)Status=null;
+        CompletionUntil=codexOrder=0;
+    }
     void Remember(long order,string title,string body,LightKind kind,ChatApp? app=null,bool update=false){
         // One row per delivery. A late body enriches an existing row, and can
         // never revive a previously cleared or evicted item.

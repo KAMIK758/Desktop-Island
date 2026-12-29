@@ -35,8 +35,7 @@ internal sealed class LocationBadge : IDisposable
     internal LocationBadge(Action wake):this(wake,Host){}
     internal LocationBadge(Action wake,Func<nint> host){
         this.wake=wake;this.host=host;
-        // UI Automation event registration and removal share this dedicated
-        // apartment. A slow or restarting Explorer cannot block other sensors.
+        // A slow or restarting Explorer cannot block the UI or other sensors.
         var thread=new Thread(Run){IsBackground=true,Name="Island.LocationBadge"};
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
@@ -44,21 +43,15 @@ internal sealed class LocationBadge : IDisposable
     void Signal(){
         try{signal.Set();}catch(ObjectDisposedException){}
     }
-    void Structure(object sender,StructureChangedEventArgs args)=>Signal();
     internal void Reconnect()=>Signal();
     public void Dispose(){stopped=true;Signal();}
 
     void Run(){
         AutomationElement? area=null;
-        bool subscribed=false;
         nint hwnd=0;
-        void Unbind(){
-            if(area!=null&&subscribed){
-                try{Automation.RemoveStructureChangedEventHandler(area,Structure);}
-                catch(Exception){ /* the previous Explorer instance may already be gone */ }
-            }
-            area=null;subscribed=false;hwnd=0;
-        }
+        // A UIA subtree event subscription also makes WPF create automation
+        // providers on unrelated redraws. On long-lived desktops their native
+        // event handles can accumulate. Use a filtered pull on this thread only.
         try{
             // This filter runs before requesting labels. No app buttons, clock,
             // notification text or third-party tray icon names are collected.
@@ -74,19 +67,23 @@ internal sealed class LocationBadge : IDisposable
             bool previous=false;
             long hold=0;
             while(!stopped){
-                int delay=1350;
+                int delay=1100;
                 try{
                     var next=host();
                     if(next!=hwnd||area==null){
-                        Unbind();
-                        if(next==0){signal.WaitOne(1200);continue;}
+                        area=null;
+                        hwnd=next;
+                        previous=false;
+                        hold=0;
+                        if(next==0){
+                            bool lit=Active;
+                            Volatile.Write(ref expires,-1);
+                            if(lit&&!stopped)wake();
+                            signal.WaitOne(delay);
+                            continue;
+                        }
                         var parent=AutomationElement.FromHandle(next);
-                        area=parent.FindFirst(TreeScope.Descendants,frame);
-                        area??=parent;hwnd=next;
-                        try{
-                            Automation.AddStructureChangedEventHandler(area,TreeScope.Subtree,Structure);
-                            subscribed=true;
-                        }catch(Exception){ /* timed repair below still covers missing events */ }
+                        area=parent.FindFirst(TreeScope.Descendants,frame)??parent;
                     }
                     bool on=false;
                     using(cache.Activate()){
@@ -103,14 +100,13 @@ internal sealed class LocationBadge : IDisposable
                     // permanently lit. New states wake the shared sensor loop.
                     Volatile.Write(ref expires,on?now+1800:hold);
                     if(was!=Active&&!stopped)wake();
-                    delay=on?240:subscribed?1350:800;
-                }catch(Exception){Unbind();}
-                if(stopped)break;
-                // Coalesce the burst of structure changes during tray relayout.
-                if(signal.WaitOne(delay)&&!stopped)Thread.Sleep(44);
+                    delay=on?240:650;
+                }catch(Exception){area=null;hwnd=0;}
+                if(!stopped)signal.WaitOne(delay);
             }
         }finally{
-            Unbind();signal.Dispose();
+            Volatile.Write(ref expires,-1);
+            signal.Dispose();
         }
     }
 }

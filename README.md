@@ -1,13 +1,14 @@
-# 灵动岛 · Desktop Island v1.6.2
+# 灵动岛 · Desktop Island v1.6.3
 
 Windows 11 x64 的屏幕顶部桌面工具。悬停预览，单击展开，在音乐、天气、任务和常用工具之间切换。
 
-## 同步 Codex 后台任务的最新额度
+## 修复长期运行时的句柄增长与 Codex 同步问题
 
-- 主会话没有新回复时，灵动岛也会从同一账号、同一用户的子任务和后台会话中读取额度。按记录时间更新五小时和周额度，跳过过期记录。
-- 后台活动只影响额度。任务列表、等待操作和完成提醒仍只跟踪主会话，切换账号后会清空旧缓存。
+- 修复定位指示与界面反复刷新时系统句柄持续增加的问题。任务栏重建后，定位箭头会重新核对使用状态。
+- 切换 Codex 账号时，两块屏幕上的旧任务卡片、等待提示、完成光带和最近任务通知会一起清除。保留聊天和倒计时提醒。
+- 额度按有效记录的时间更新。较旧的记录晚写入、两条记录之间有大段内容、记录时间略超前时，都能重新选出正确的五小时和周额度。
 
-[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.2) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
+[本版下载](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.3) · [最新稳定版](https://github.com/KAMIK758/Desktop-Island/releases/latest) · [版本记录](CHANGELOG.md) · [项目主页](https://github.com/KAMIK758/Desktop-Island)
 
 ## 使用与构建
 

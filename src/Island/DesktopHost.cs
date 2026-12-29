@@ -105,9 +105,18 @@ internal partial class Notch : Window
         if(!test&&!prefs.MessagesEnabled&&!prefs.MessageTipSeen&&!prefs.Dnd)_=OfferMessages();
     }
     void ConnectCodex(CodexSource source){
-        source.Changed+=s=>Ui(()=>ApplyCodex(s));
-        // All eligible final answers share the same notification and light.
-        source.Completed+=s=>Ui(()=>Notify(Logic.CompletionTitle,s,4));
+        // The UI dispatcher can be behind the reader. An old queued result
+        // must not flash after a profile change, including A -> B -> A.
+        source.Changed+=s=>Ui(()=>{
+            if(ReferenceEquals(s.Scope,source.CurrentScope))ApplyCodex(s);
+        });
+        source.Completed+=s=>{
+            var scope=source.CurrentScope;
+            Ui(()=>{
+                if(scope!=null&&ReferenceEquals(scope,source.CurrentScope)&&ReferenceEquals(scope,agent.Scope))
+                    Notify(Logic.CompletionTitle,s,4);
+            });
+        };
     }
     void Ui(Action work){if(!closing)Dispatcher.BeginInvoke(()=>{if(!closing)work();});}
     void StopHost()

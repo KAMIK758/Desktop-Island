@@ -229,9 +229,23 @@ internal partial class Notch
     }
     const string WaitTitle="Codex 等待你操作";
     void ApplyCodex(CodexState next){
-        if(agent.Connected&&!next.Connected){
+        if(agent.Connected&&(!next.Connected||!ReferenceEquals(agent.Scope,next.Scope))){
+            // Cross-account redraws bypass the normal pointer grace and fade.
+            // A held message row or hidden compact page can still contain A.
             logic.ForgetTasks();
-            Each(n=>{if(n.opened&&n.view==View.History)n.Draw(false);});
+            if(next.Working)logic.WorkStarted();
+            Each(n=>{
+                n.agent=next;
+                n.checkAt=n.checkOrder=0;
+                n.checkmarkClock?.Stop();
+                n.ReleaseHold();
+                n.StopContentFade();
+                n.Draw(false);
+                if(n.shape==Shape.Hidden)n.page.Child=null;
+            });
+            if(next.NeedsInput)Notify(WaitTitle,"",5);
+            Schedule();
+            return;
         }
         bool prompt=next.NeedsInput&&(!agent.NeedsInput||agent.Titles[0]!=next.Titles[0]);
         bool clear=!next.NeedsInput&&logic.Status?.Title==WaitTitle;

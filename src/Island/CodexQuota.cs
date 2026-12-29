@@ -27,7 +27,8 @@ internal sealed class CodexQuota
         }
     }
     private sealed record Sample(DateTimeOffset Time, Window[] Windows);
-    private sealed record Cached(long Length, DateTime Stamp, DateTime Created, Sample? Value);
+    private sealed record Cached(long Length, DateTime Stamp, DateTime Created, Sample? Value,
+        DateTimeOffset? RecheckAt);
     private Dictionary<string, Cached> cache = new(StringComparer.OrdinalIgnoreCase);
 
     internal DateTimeOffset? PrimaryReset { get; private set; }
@@ -55,22 +56,27 @@ internal sealed class CodexQuota
             {
                 var info = SessionFile(root, r, checkedFolders);
                 if (info == null) continue;
-                if (!cache.TryGetValue(info.FullName, out var entry) ||
-                    entry.Length != info.Length || entry.Stamp != info.LastWriteTimeUtc ||
-                    entry.Created != info.CreationTimeUtc)
+                cache.TryGetValue(info.FullName, out var entry);
+                bool same = entry != null && entry.Created == info.CreationTimeUtc &&
+                    info.LastWriteTimeUtc >= entry.Stamp;
+                bool append = same && info.Length > entry!.Length;
+                bool unchanged = same && info.Length == entry!.Length && info.LastWriteTimeUtc == entry.Stamp;
+                bool due = entry?.RecheckAt <= now || entry?.Value?.Time > now.AddSeconds(15);
+                if (!unchanged || due)
                 {
-                    var newest = FindLastUsage(info.FullName, entry==null||entry.Created!=info.CreationTimeUtc, now);
-                    // A tool result (for example a screenshot) can push a valid sample
-                    // outside the bounded tail. Only carry it forward for the same
-                    // append-only session file, owner and existing freshness window.
-                    if (entry?.Value is { } prior && info.CreationTimeUtc == entry.Created &&
-                        info.LastWriteTimeUtc >= entry.Stamp && info.Length > entry.Length &&
-                        (newest == null || prior.Time > newest.Time) && prior.Windows.Any(w => w.Reset > now))
+                    // Never stop at the first tail block with a sample. A single
+                    // append may contain a large reply followed by a delayed event.
+                    var newest = FindLastUsage(info, append && !due ? entry : null, now, out var recheck);
+                    // Retain an already verified sample across append-only growth
+                    // (e.g. an image). Truncation and rewrites always start fresh.
+                    if ((append || unchanged) && entry?.Value is { } prior &&
+                        prior.Time <= now.AddSeconds(15) && prior.Windows.Any(w => w.Reset > now) &&
+                        (newest == null || prior.Time > newest.Time || !newest.Windows.Any(w => w.Reset > now)))
                         newest = prior;
-                    entry = new(info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, newest);
+                    entry = new(info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, newest, recheck);
                 }
-                current[info.FullName] = entry;
-                if (entry.Value is not { } s || s.Time < since || s.Time > now.AddSeconds(15)) continue;
+                current[info.FullName] = entry!;
+                if (entry!.Value is not { } s || s.Time < since || s.Time > now.AddSeconds(15)) continue;
                 if (!s.Windows.Any(w => w.Reset > now)) { reset = true; continue; }
                 if (latest == null || latest.Time < s.Time) latest = s;
             }
@@ -136,70 +142,80 @@ internal sealed class CodexQuota
 
     // Only decode token_count event rows. Skip intervening lines as opaque bytes,
     // including tool arguments, text, messages and images. Never deserialize a rollout.
-    private static Sample? FindLastUsage(string path, bool cold, DateTimeOffset now)
+    private static Sample? FindLastUsage(FileInfo info, Cached? append, DateTimeOffset now,
+        out DateTimeOffset? recheck)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
+        const int MaxRow = 16 * 1024, MaxTail = 4 * 1024 * 1024;
+        recheck = append?.RecheckAt;
+        // Snapshot the same end offset as the cache. The overlap covers a
+        // token_count that wasn't terminated by a newline on the last poll.
+        long end = info.Length;
+        long startAt = Math.Max(0, (append?.Length ?? 0) - MaxRow);
+        int count = (int)Math.Min(MaxTail, end - startAt);
+        if (count <= 0) return null;
+        using var file = new FileStream(info.FullName, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.RandomAccess);
-        // Only the first read of a file may look behind a large screenshot.
-        // Normal polling retains the original 64 KiB fast path and 1 MiB bound.
-        int cap = (cold ? 4 : 1) * 1024 * 1024;
-        long end = file.Length;
-        int count = (int)Math.Min(end, 64 * 1024);
-        Sample? expired = null;
-        while (count > 0)
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(count);
+        try
         {
-            Sample? newest = null;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(count);
-            try
+            file.Position = end - count;
+            file.ReadExactly(buffer.AsSpan(0, count));
+            var bytes = buffer.AsMemory(0, count);
+            // When the scan starts inside a row, never parse a JSON-looking
+            // suffix embedded in a tool result as an independent event.
+            if (end > count)
             {
-                file.Position = end - count;
-                file.ReadExactly(buffer.AsSpan(0, count));
-                var bytes = buffer.AsMemory(0, count);
-                var match = "\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\","u8;
-                while (bytes.Length > 0)
-                {
-                    int index = bytes.Span.LastIndexOf(match);
-                    if (index < 0) break;
-                    int start = bytes.Span[..index].LastIndexOf((byte)'\n') + 1;
-                    int length = bytes.Span[start..].IndexOf((byte)'\n');
-                    if (length > 0 && length < 16384 && index - start < 128 &&
-                        bytes.Span[start..].StartsWith("{\"timestamp\":"u8))
-                    {
-                        try
-                        {
-                            using var doc = JsonDocument.Parse(bytes.Slice(start, length));
-                            var root = doc.RootElement;
-                            if (root.GetProperty("type").GetString() == "event_msg" &&
-                                root.GetProperty("timestamp").TryGetDateTimeOffset(out var time) &&
-                                time <= now.AddSeconds(15) && (newest == null || time > newest.Time) &&
-                                root.GetProperty("payload") is var payload &&
-                                payload.GetProperty("type").GetString() == "token_count" &&
-                                payload.TryGetProperty("rate_limits", out var limits) &&
-                                limits.ValueKind == JsonValueKind.Object &&
-                                limits.GetProperty("limit_id").GetString() == "codex")
-                            {
-                                var windows = new List<Window>(2);
-                                foreach (var key in new[] { "primary", "secondary" })
-                                    if (ParseWindow(limits, key) is { } window) windows.Add(window);
-                                if (windows.Count > 0)
-                                {
-                                    var sample = new Sample(time, windows.ToArray());
-                                    if (sample.Windows.Any(w => w.Reset > now)) newest = sample;
-                                    else expired ??= sample;
-                                }
-                            }
-                        }
-                        catch (Exception ex) when (ex is JsonException or InvalidOperationException
-                            or KeyNotFoundException or ArgumentOutOfRangeException) { }
-                    }
-                    bytes = bytes[..start];
-                }
+                int first = bytes.Span.IndexOf((byte)'\n');
+                if (first < 0) return null;
+                bytes = bytes[(first+1)..];
             }
-            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
-            if (newest != null) return newest;
-            if (count >= cap || count >= end) break;
-            count = (int)Math.Min(end, Math.Min(cap, count * 16));
+            Sample? newest = null, expired = null;
+            var match = "\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\","u8;
+            var cutoff = now.AddSeconds(15);
+            while (!bytes.IsEmpty)
+            {
+                int index = bytes.Span.LastIndexOf(match);
+                if (index < 0) break;
+                int start = bytes.Span[..index].LastIndexOf((byte)'\n') + 1;
+                var row = bytes[start..];
+                bytes = bytes[..start];
+                if (index - start >= 128 || !row.Span.StartsWith("{\"timestamp\":"u8)) continue;
+                int length = row.Span[..Math.Min(row.Length,MaxRow)].IndexOf((byte)'\n');
+                if (length <= 0) continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(row[..length]);
+                    var root = doc.RootElement;
+                    if (root.GetProperty("type").GetString() != "event_msg" ||
+                        !root.GetProperty("timestamp").TryGetDateTimeOffset(out var time) ||
+                        newest != null && time <= newest.Time) continue;
+                    var payload = root.GetProperty("payload");
+                    if (payload.GetProperty("type").GetString() != "token_count" ||
+                        !payload.TryGetProperty("rate_limits", out var limits) ||
+                        limits.ValueKind != JsonValueKind.Object ||
+                        limits.GetProperty("limit_id").GetString() != "codex") continue;
+                    var windows = new List<Window>(2);
+                    if (ParseWindow(limits, "primary") is { } first) windows.Add(first);
+                    if (ParseWindow(limits, "secondary") is { } second) windows.Add(second);
+                    if (windows.Count == 0) continue;
+                    if (time > cutoff)
+                    {
+                        // Don't publish a future balance early. Once it becomes
+                        // eligible, recheck even if no writer has touched the file.
+                        var eligible = time.AddSeconds(-15);
+                        if ((recheck == null || eligible < recheck) && windows.Any(w => w.Reset > eligible))
+                            recheck = eligible;
+                        continue;
+                    }
+                    var sample = new Sample(time, windows.ToArray());
+                    if (sample.Windows.Any(w => w.Reset > now)) newest = sample;
+                    else expired ??= sample;
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException
+                    or KeyNotFoundException or ArgumentOutOfRangeException or FormatException) { }
+            }
+            return newest ?? expired;
         }
-        return expired;
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 }

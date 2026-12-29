@@ -15,7 +15,7 @@ static partial class Integration
     static void Illuminate(FrameworkElement lamp,string kind,bool rounded,int level=1,bool moving=true,bool enter=false,
         double width=342,double height=49,long item=0,long until=0){
         var k=Enum.Parse(lamp.GetType().Assembly.GetType("Island.LightKind")!,kind);
-        Call(lamp,"Configure",k,rounded,level,moving,14d,enter,item,false,until);
+        Call(lamp,"Configure",k,rounded,level,moving,14d,enter,item,until);
         if(kind=="Off")return;
         lamp.Measure(new Size(width,height));
         lamp.Arrange(new Rect(0,0,width,height));

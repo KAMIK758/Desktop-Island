@@ -1,17 +1,21 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 
 namespace Island;
 
 /// <summary>
 /// Metadata projection for the Windows desktop's paginated history format. Re-check the
-/// foreground account on every snapshot. The renderer owner is an opaque local scope key.
-/// No message, result, command, token, account ID or user ID is returned by these queries.
+/// foreground account on every snapshot. Only an opaque, process-local comparison
+/// key leaves the identity check. No message, result, command or token is selected.
 /// </summary>
 internal static class CodexMetadata
 {
     internal sealed record Snapshot(string Owner, List<CodexTaskRow> Rows, List<CodexQuotaFile> QuotaFiles);
 
+    // Desktop may reuse a renderer while switching profiles. Compare its entire
+    // binding, never the renderer name alone. This key is never persisted.
+    private static readonly byte[] OwnerKey = RandomNumberGenerator.GetBytes(32);
     private const string Scope = """
         WITH owner AS (
           SELECT json_extract(value,'$') AS stamp FROM ui.settings
@@ -36,10 +40,11 @@ internal static class CodexMetadata
         db.Query("BEGIN");
         var owner = "";
         db.Query(Scope + """
-            SELECT stamp FROM identity WHERE length(acct)>0 AND length(usr)>0 AND (SELECT count(*) FROM identity)=1
+            SELECT json_array(stamp,acct,usr) FROM identity
+            WHERE length(stamp)>0 AND length(acct)>0 AND length(usr)>0 AND (SELECT count(*) FROM identity)=1
               AND EXISTS (SELECT 1 FROM threads WHERE creator_account_id=acct AND creator_user_id=usr
                 AND source='vscode' AND thread_source='user' AND originator='Codex Desktop')
-            """, q => owner = q.Text(0));
+            """, q => owner = q.OwnerFingerprint());
         if (owner.Length == 0) throw new InvalidDataException();
 
         var rows = new List<CodexTaskRow>();
@@ -147,6 +152,19 @@ internal static class CodexMetadata
             }
             finally { sqlite3_finalize(statement); statement = IntPtr.Zero; }
         }
+        internal string OwnerFingerprint()
+        {
+            var text = sqlite3_column_text(statement, 0);
+            int size = sqlite3_column_bytes(statement, 0);
+            if (text == IntPtr.Zero || size is <= 0 or > 16384) throw new InvalidDataException();
+            var bytes = new byte[size];
+            try
+            {
+                Marshal.Copy(text, bytes, 0, size);
+                return Convert.ToHexString(HMACSHA256.HashData(OwnerKey, bytes));
+            }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+        }
         internal string Text(int c) => Marshal.PtrToStringUTF8(sqlite3_column_text(statement, c)) ?? "";
         internal long Integer(int c) => sqlite3_column_int64(statement, c);
         public void Dispose() { if (db != IntPtr.Zero) sqlite3_close(db); db = IntPtr.Zero; }
@@ -164,6 +182,8 @@ internal static class CodexMetadata
         private static extern int sqlite3_step(IntPtr statement);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr sqlite3_column_text(IntPtr statement, int col);
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_column_bytes(IntPtr statement, int col);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         private static extern long sqlite3_column_int64(IntPtr statement, int col);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

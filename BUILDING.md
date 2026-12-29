@@ -25,6 +25,20 @@ dotnet build ./nativetest/NativeTest.csproj -c Release
 
 第一条命令默认使用测试数据。另两条仅编译集成测试工具。请先阅读对应目录下的 `Program.cs` 再运行桌面测试。部分模式会操作窗口、系统媒体、通知、设备或读取本地会话状态，适合独立的测试账户。不要上传含个人信息的输出。
 
+### 检查账号切换和定位指示
+
+v1.6.3 增加隔离测试。在 Windows 桌面从仓库根目录执行以下命令。测试会创建临时窗口和本地测试报告，使用虚构的账户、任务、通知和任务栏，不会请求位置坐标。
+
+```powershell
+dotnet build ./src/Island/Island.csproj -c Release -o ./publish/test-app
+$target = (Resolve-Path ./publish/test-app/Island.dll).Path
+dotnet run --project ./nativetest/NativeTest.csproj -c Release -- $target --signals
+dotnet run --project ./nativetest/NativeTest.csproj -c Release -- $target --location-replay
+dotnet run --project ./nativetest/NativeTest.csproj -c Release -- $target --location-lifetime
+```
+
+最后一项持续约两分钟。它在任务栏图标变化和双屏额度更新期间比较预热后与末段各 15 次采样的句柄中位数，同时核对任务栏重连、无关图标干扰和释放后的行为。请逐项运行，并在下一次运行前保留需要的 `native-reports/check.log`。
+
 ## 构建本地安装程序
 
 ```powershell
