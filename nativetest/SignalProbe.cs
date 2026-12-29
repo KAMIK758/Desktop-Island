@@ -327,5 +327,70 @@ static partial class Integration
             Yes(peers.All(p=>((UIElement)Get(p,"glint")).Visibility!=Visibility.Visible),style+" repeated read stays dark");
             ClearNotices();
         }
+
+        // Switch in place, including an already open history and two unrelated
+        // active notices. A reused renderer must not keep another user's UI.
+        var secondId=Guid.NewGuid().ToString("D");
+        Sql("state_5",$"INSERT INTO threads VALUES ('{secondId}','乙的示例任务','',{stamp*1000},'c','d',0,'vscode','user','Codex Desktop',null);");
+        void Remap(bool second)=>Sql(".codex-global-state",second
+            ? """UPDATE settings SET value='{"[\"c\",\"d\",\"local\"]":{}}' WHERE scope='electron-owner-atoms:local';"""
+            : """UPDATE settings SET value='{"[\"a\",\"b\",\"local\"]":{}}' WHERE scope='electron-owner-atoms:local';""");
+        object? Property(object o,string name)=>o.GetType().GetProperty(name,Access)!.GetValue(o);
+        int Recent(string kind)=>((System.Collections.IEnumerable)Property(logic,"Recent")!).Cast<object>()
+            .Count(row=>Property(row,"Light")!.ToString()==kind);
+        bool Stale(Window w)=>Lines((DependencyObject)Get(w,"notices")).Concat(Contents(w)).Any(s=>s.Contains("甲的演示"));
+        Call(logic,"ClearHistory");
+        Chat("微信 · 演示","这是本地提醒");
+        Call(win,"Notify","倒计时结束","",3);
+        Call(win,"Notify","Codex 等待你操作","",5);
+        Call(win,"Notify","Codex 任务完成","甲的演示",4);
+        Call(win,"Open",Enum.Parse(assembly.GetType("Island.View")!,"History"));
+        win.UpdateLayout();
+        Yes(Recent("Waiting")==1 && Recent("Completed")==1 && Stale(win),"Synthetic account A in history");
+        Remap(true);
+        await Poll(12);
+        Yes(Recent("Waiting")==0 && Recent("Completed")==0 && peers.All(w=>!Stale(w))
+            && (long)Property(logic,"CompletionUntil")! == 0,"An in-place profile change clears cards, history and light on all screens");
+        Yes(Recent("Timer")==1 && Recent("Notification")==1 && Get(logic,"TimerDone")!=null,
+            "Changing Codex profile preserves chat and timer notices");
+        Call(win,"Collapse");
+        ClearNotices();
+        Call(win,"Notify","Codex 任务完成","甲的演示",4);
+        var away=Call(source,"Read",null!,DateTimeOffset.FromUnixTimeSeconds(stamp+13))!;
+        Call(source,"Publish",away);
+        await win.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+        Yes(peers.All(w=>!Stale(w)) && Recent("Completed")==0 && (long)Property(logic,"CompletionUntil")! == 0,
+            "A disconnected desktop immediately clears active completion cards");
+        Remap(false);
+        await Poll(14);
+        ClearNotices();
+
+        // A completion may be queued on the desktop dispatcher while the
+        // reader is already on B. Inspect the intervening frame as well as B.
+        Call(logic,"ClearHistory");
+        ((Action<string>)Get(source,"Completed"))("甲的演示");
+        bool flashed=false;
+        var pending=win.Dispatcher.InvokeAsync(()=>flashed=Recent("Completed")>0 || peers.Any(Stale));
+        Remap(true);
+        await Poll(15);
+        await pending;
+        Yes(!flashed && Recent("Completed")==0 && peers.All(w=>!Stale(w)),
+            "A completion queued just before the switch never flashes on B");
+
+        // A and B can have the same task label and waiting state. Treat B's
+        // prompt as a new one, without keeping or duplicating A's prompt.
+        Sql("state_5",$"UPDATE threads SET name='同名演示',updated_at_ms={stamp*1000} WHERE id IN ('{id}','{secondId}');");
+        History($"DELETE FROM thread_turns; DELETE FROM thread_items;"+
+            $"INSERT INTO thread_turns VALUES ('{id}','aa',1,'waitingOnUserInput',{stamp},null,null,null),"+
+            $"('{secondId}','bb',1,'waitingOnUserInput',{stamp},null,null,null);");
+        await Poll(16);
+        long WaitingOrder()=>(long)Property(((System.Collections.IEnumerable)Property(logic,"Recent")!).Cast<object>()
+            .Single(row=>Property(row,"Light")!.ToString()=="Waiting"),"Order")!;
+        long oldOrder=WaitingOrder();
+        Remap(false);
+        await Poll(17);
+        Yes(WaitingOrder()>oldOrder && peers.All(w=>Lamp(w).Contains("等待你操作")),
+            "Same-label waiting state is republished once for the new user");
+        ClearNotices();
     }
 }

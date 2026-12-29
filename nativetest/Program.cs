@@ -211,7 +211,7 @@ static partial class Integration
             bool panel=args.Length==2&&args[1] is "--panel" or "--panel-waterfall";
             bool pending=args.Length==2&&args[1]=="--pending";
             bool privacy=args.Length==2&&args[1]=="--privacy";
-            bool location=args.Length==2&&args[1] is "--location" or "--location-signal" or "--location-observe" or "--location-replay" or "--water-return";
+            bool location=args.Length==2&&args[1] is "--location" or "--location-signal" or "--location-observe" or "--location-replay" or "--location-lifetime" or "--water-return";
             bool rhythm=args.Length==2&&args[1].StartsWith("--rhythm-",StringComparison.Ordinal);
             bool monitorCheck=args.Length==2&&args[1].StartsWith("--monitor-",StringComparison.Ordinal);
             bool waterHit=args.Length==2&&args[1]=="--water-hit";
@@ -238,6 +238,7 @@ static partial class Integration
                     else if(snip)await SnipProbe(win,assembly);
                     else if(waterHit)await WaterHitProbe(win,assembly);
                     else if(privacy)await PrivacyProbe(win,assembly);
+                    else if(args.Length==2&&args[1]=="--location-lifetime")await LocationLifetime(win,assembly);
                     else if(location)await LocationProbe(win,assembly,args[1]);
                     else if(sensors)await SensorProbe(assembly);
                     else if(pending)await PendingProbe(win,assembly);

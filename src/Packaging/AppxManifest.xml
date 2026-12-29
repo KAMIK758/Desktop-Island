@@ -6,7 +6,7 @@
          xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap3 uap5 uap7 rescap">
-  <Identity Name="Local.DesktopIsland" Publisher="CN=Desktop Island Local" ProcessorArchitecture="x64" Version="1.6.2.0"/>
+  <Identity Name="Local.DesktopIsland" Publisher="CN=Desktop Island Local" ProcessorArchitecture="x64" Version="1.6.3.0"/>
   <Properties>
     <DisplayName>灵动岛</DisplayName>
     <PublisherDisplayName>Desktop Island Local</PublisherDisplayName>

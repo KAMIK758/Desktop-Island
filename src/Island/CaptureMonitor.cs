@@ -18,8 +18,10 @@ internal sealed class CaptureMonitor : IDisposable
 
     internal CaptureMonitor(Action<PrivacyState> publish){
         this.publish=publish;
-        location=new LocationActivity(Signal);
         badge=new LocationBadge(Signal);
+        // Consent changes wake both readers immediately. The badge timer
+        // covers one-shot use that never reaches the registry.
+        location=new LocationActivity(()=>{badge.Reconnect();Signal();});
         _=Task.Run(Observe);
     }
     internal void Reconnect(){

@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/KAMIK758/Desktop-Island/releases/latest"><strong>下载 Windows 版</strong></a> ·
   <a href="#快速上手">快速上手</a> ·
-  <a href="CHANGELOG.md">31 个版本</a> ·
+  <a href="CHANGELOG.md">32 个版本</a> ·
   <a href="BUILDING.md">从源码构建</a> ·
   <a href="#支持项目">支持项目</a>
 </p>
@@ -15,6 +15,8 @@
 灵动岛把常看的信息放在 Windows 11 屏幕顶端。听歌时看任务进度，切换窗口时留意下一条提醒，想操作时把鼠标移过去即可。
 
 **Windows 11 x64**　·　**C# / WPF / .NET 10**　·　[GPL-3.0-only](LICENSE)
+
+[v1.6.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.3) 修复定位指示与界面刷新时的句柄增长。切换账号会清除原账号的 Codex 提醒，日志乱序和时间偏差也有了对应处理。
 
 ## 安装
 

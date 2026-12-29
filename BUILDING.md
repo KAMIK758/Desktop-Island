@@ -35,6 +35,20 @@ dotnet build ./nativetest/NativeTest.csproj -c Release
 ./.github/scripts/Test-Archive.ps1 -Source ../Desktop-Island-1.6.0
 ```
 
+### 检查账号切换和定位指示
+
+v1.6.3 增加隔离测试。在 Windows 桌面从仓库根目录执行以下命令。测试会创建临时窗口和本地测试报告，使用虚构的账户、任务、通知和任务栏，不会请求位置坐标。
+
+```powershell
+dotnet build ./src/Island/Island.csproj -c Release -o ./publish/test-app
+$target = (Resolve-Path ./publish/test-app/Island.dll).Path
+dotnet run --project ./nativetest/NativeTest.csproj -c Release -- $target --signals
+dotnet run --project ./nativetest/NativeTest.csproj -c Release -- $target --location-replay
+dotnet run --project ./nativetest/NativeTest.csproj -c Release -- $target --location-lifetime
+```
+
+最后一项持续约两分钟。它在任务栏图标变化和双屏额度更新期间比较预热后与末段各 15 次采样的句柄中位数，同时核对任务栏重连、无关图标干扰和释放后的行为。请逐项运行，并在下一次运行前保留需要的 `native-reports/check.log`。
+
 ## 构建本地安装程序
 
 ```powershell

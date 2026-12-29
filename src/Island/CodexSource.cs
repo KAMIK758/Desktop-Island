@@ -6,6 +6,8 @@ internal sealed record CodexActivity(string Status,DateTimeOffset? Started);
 internal sealed record CodexState(bool Running, string Quota, string QuotaDetail, string Status,
                                   string[] Titles, bool Connected)
 {
+    // Per-connection marker only. Never send identity data to the UI.
+    internal object? Scope { get; init; }
     internal const string InputStatus="等待你操作";
     internal string? WeekQuota { get; init; }
     internal DateTimeOffset? QuotaReset { get; init; }
@@ -33,6 +35,8 @@ internal sealed class CodexSource : IDisposable
     private Process? desktop;
     private DateTimeOffset? session;
     private string? owner;
+    private object? scope;
+    internal object? CurrentScope => Volatile.Read(ref scope);
     private CodexState? last;
     private int started;
     private long suppressThrough;
@@ -80,7 +84,7 @@ internal sealed class CodexSource : IDisposable
 
     private void Publish(CodexState current)
     {
-        if (last == null || last.Running != current.Running || last.Quota != current.Quota || last.WeekQuota != current.WeekQuota ||
+        if (last == null || !ReferenceEquals(last.Scope, current.Scope) || last.Running != current.Running || last.Quota != current.Quota || last.WeekQuota != current.WeekQuota ||
             last.QuotaDetail != current.QuotaDetail || last.Status != current.Status ||
             last.QuotaReset != current.QuotaReset || last.WeekReset != current.WeekReset ||
             !last.Activities.SequenceEqual(current.Activities) || last.Connected != current.Connected || !last.Titles.SequenceEqual(current.Titles))
@@ -140,6 +144,7 @@ internal sealed class CodexSource : IDisposable
 
     private void Reset()
     {
+        Volatile.Write(ref scope, null);
         tracker.Clear();
         quotas.Clear();
         owner = null;
@@ -160,6 +165,7 @@ internal sealed class CodexSource : IDisposable
             {
                 Reset();
                 owner = snapshot.Owner;
+                Volatile.Write(ref scope, new object());
             }
             var (quota, detail, week) = quotas.Read(home, snapshot.QuotaFiles, now, desktopStarted);
             var result = tracker.Observe(snapshot.Rows, desktopStarted.Value, now);
@@ -172,7 +178,7 @@ internal sealed class CodexSource : IDisposable
                 }
             }
             return new(true, quota, detail, result.Status, result.Titles, true) {
-                WeekQuota=week,QuotaReset=quotas.PrimaryReset,WeekReset=quotas.WeekReset,Activities=result.Activities
+                Scope=CurrentScope,WeekQuota=week,QuotaReset=quotas.PrimaryReset,WeekReset=quotas.WeekReset,Activities=result.Activities
             };
         }
         catch

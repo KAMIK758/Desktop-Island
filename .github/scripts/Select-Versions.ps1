@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $catalog = @(Get-Content -LiteralPath "$PSScriptRoot/../releases.json" -Raw | ConvertFrom-Json)
 $requested = $env:REQUESTED.Trim()
-if ($requested -cne 'all' -and $requested -cnotin $catalog.version) { throw 'Use a listed version like 1.6.2 or all.' }
+if ($requested -cne 'all' -and $requested -cnotin $catalog.version) { throw 'Use a listed version like 1.6.3 or all.' }
 if (@($catalog.version | Sort-Object -Unique).Count -ne $catalog.Count) { throw 'Non-unique versions in release catalog.' }
 $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
 if ($LASTEXITCODE) { throw 'Cannot read the existing releases.' }
