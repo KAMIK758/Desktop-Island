@@ -10,7 +10,7 @@ namespace Island;
 /// </summary>
 internal static class CodexMetadata
 {
-    internal sealed record Snapshot(string Owner, List<CodexTaskRow> Rows);
+    internal sealed record Snapshot(string Owner, List<CodexTaskRow> Rows, List<CodexQuotaFile> QuotaFiles);
 
     private const string Scope = """
         WITH owner AS (
@@ -43,6 +43,7 @@ internal static class CodexMetadata
         if (owner.Length == 0) throw new InvalidDataException();
 
         var rows = new List<CodexTaskRow>();
+        var quotaFiles = new List<CodexQuotaFile>();
         var minTime = now.AddHours(-24).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         // The desktop stores the generated/edited label in 'name'. Its 'title' may
         // contain the original user prompt, so that column is intentionally omitted.
@@ -85,12 +86,31 @@ internal static class CodexMetadata
         db.Query(sql.Replace("@since", minTime, StringComparison.Ordinal), q =>
         {
             var label = q.Text(1).Replace('\n', ' ').Replace('\r', ' ').Trim();
-            rows.Add(new(q.Text(0), label.Length == 0 ? "Codex 任务" : label, q.Text(2), q.Integer(3),
+            var thread = q.Text(0);
+            quotaFiles.Add(new(thread, q.Text(2), q.Integer(3)));
+            rows.Add(new(thread, label.Length == 0 ? "Codex 任务" : label, q.Integer(3),
                 q.Text(4), q.Text(5), q.Integer(6), q.Integer(7), q.Integer(8) == 1, q.Integer(9) == 1,
                 q.Integer(10) == 1, q.Text(11), q.Text(12), q.Integer(13)));
         });
+        // Extend only the quota inputs. Keep the same verified identity and read
+        // transaction, with an independent limit so neither group crowds out
+        // the other. Never select titles, turns or messages for a child thread.
+        // Desktop uses both structured source types even when thread_source
+        // isn't "subagent". Most ordinary source strings aren't JSON.
+        var background = Scope + """
+            SELECT t.id, t.rollout_path, t.updated_at_ms
+            FROM threads t JOIN identity i ON t.creator_account_id=i.acct AND t.creator_user_id=i.usr
+            WHERE t.archived=0 AND t.originator='Codex Desktop' AND t.updated_at_ms >= @since
+              AND CASE WHEN json_valid(t.source) THEN
+                json_type(t.source,'$.subagent.thread_spawn')='object' OR
+                json_type(t.source,'$.subagent.other') IN ('text','object')
+              ELSE 0 END
+            ORDER BY t.updated_at_ms DESC LIMIT 64
+            """;
+        db.Query(background.Replace("@since", minTime, StringComparison.Ordinal), q =>
+            quotaFiles.Add(new(q.Text(0), q.Text(1), q.Integer(2))));
         db.Query("COMMIT");
-        return new(owner, rows);
+        return new(owner, rows, quotaFiles);
     }
 
     // The system SQLite library is included with Windows. Short-lived SELECT-only

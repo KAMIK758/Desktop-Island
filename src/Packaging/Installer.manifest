@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.6.1.0" name="DesktopIsland.Setup" processorArchitecture="amd64" type="win32"/>
+  <assemblyIdentity version="1.6.2.0" name="DesktopIsland.Setup" processorArchitecture="amd64" type="win32"/>
   <description>灵动岛安装程序</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges>

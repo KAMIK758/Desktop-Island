@@ -4,6 +4,8 @@ using System.Text.Json;
 
 namespace Island;
 
+internal readonly record struct CodexQuotaFile(string Thread, string File, long UpdatedMs);
+
 internal sealed class CodexQuota
 {
     private sealed record Window(int Minutes, double Remaining, DateTimeOffset Reset)
@@ -26,13 +28,13 @@ internal sealed class CodexQuota
     }
     private sealed record Sample(DateTimeOffset Time, Window[] Windows);
     private sealed record Cached(long Length, DateTime Stamp, DateTime Created, Sample? Value);
-    private readonly Dictionary<string, Cached> cache = new();
+    private Dictionary<string, Cached> cache = new(StringComparer.OrdinalIgnoreCase);
 
     internal DateTimeOffset? PrimaryReset { get; private set; }
     internal DateTimeOffset? WeekReset { get; private set; }
     public void Clear() { cache.Clear(); PrimaryReset=WeekReset=null; }
 
-    internal (string Quota, string Detail, string? WeekQuota) Read(string home, IReadOnlyList<CodexTaskRow> rows,
+    internal (string Quota, string Detail, string? WeekQuota) Read(string home, IReadOnlyList<CodexQuotaFile> files,
         DateTimeOffset now, DateTimeOffset? desktopStarted = null)
     {
         PrimaryReset=WeekReset=null;
@@ -40,40 +42,46 @@ internal sealed class CodexQuota
         // A restart clears memory but does not issue a quota event. Reconstruct
         // the last known reading only from this owner's recent, verified files.
         var since = now.AddHours(-24);
-        foreach (var r in rows.Take(5))
+        var root = Path.GetFullPath(Path.Combine(home, "sessions")) + Path.DirectorySeparatorChar;
+        var checkedFolders = new HashSet<string>(StringComparer.Ordinal);
+        bool reset = false;
+        // Metadata bounds the two lists independently. Keep only this snapshot's
+        // entries so a busy account does not repeatedly evict the whole cache.
+        var current = new Dictionary<string, Cached>(files.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var r in files)
         {
-            if (r.UpdatedMs < since.ToUnixTimeMilliseconds()) break;
+            if (r.UpdatedMs < since.ToUnixTimeMilliseconds()) continue;
             try
             {
-                var info = SessionFile(home, r);
+                var info = SessionFile(root, r, checkedFolders);
                 if (info == null) continue;
                 if (!cache.TryGetValue(info.FullName, out var entry) ||
                     entry.Length != info.Length || entry.Stamp != info.LastWriteTimeUtc ||
                     entry.Created != info.CreationTimeUtc)
                 {
-                    if (cache.Count > 12) cache.Clear();
-                    var newest = FindLastUsage(info.FullName,entry==null||entry.Created!=info.CreationTimeUtc);
+                    var newest = FindLastUsage(info.FullName, entry==null||entry.Created!=info.CreationTimeUtc, now);
                     // A tool result (for example a screenshot) can push a valid sample
                     // outside the bounded tail. Only carry it forward for the same
                     // append-only session file, owner and existing freshness window.
-                    if (newest == null && entry != null && info.CreationTimeUtc == entry.Created &&
-                        info.LastWriteTimeUtc >= entry.Stamp && info.Length > entry.Length)
-                        newest = entry.Value;
+                    if (entry?.Value is { } prior && info.CreationTimeUtc == entry.Created &&
+                        info.LastWriteTimeUtc >= entry.Stamp && info.Length > entry.Length &&
+                        (newest == null || prior.Time > newest.Time) && prior.Windows.Any(w => w.Reset > now))
+                        newest = prior;
                     entry = new(info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, newest);
-                    cache[info.FullName] = entry;
                 }
-                if (entry.Value is { } s && s.Time >= since && s.Time <= now.AddSeconds(15) &&
-                    (latest == null || latest.Time < s.Time)) latest = s;
+                current[info.FullName] = entry;
+                if (entry.Value is not { } s || s.Time < since || s.Time > now.AddSeconds(15)) continue;
+                if (!s.Windows.Any(w => w.Reset > now)) { reset = true; continue; }
+                if (latest == null || latest.Time < s.Time) latest = s;
             }
             catch (Exception) { /* A rotating or unreadable rollout must not break task tracking. */ }
         }
+        cache = current;
         if (latest == null)
-            return ("额度待更新", "等待 Codex 写入当前账户的额度记录", null);
+            return ("额度待更新", reset ? "上次额度已到重置时间，等待 Codex 更新" : "等待 Codex 写入当前账户的额度记录", null);
         // Do not combine percentages from different events or restore a window
         // after its reset. A single valid window still has a useful reading.
         var valid = latest.Windows.Where(w => w.Reset > now).OrderBy(w => w.Minutes).ToArray();
-        if (valid.Length == 0)
-            return ("额度待更新", "上次额度已到重置时间，等待 Codex 更新", null);
         bool previous = latest.Time < now.AddMinutes(-30) || latest.Time < desktopStarted;
         string Label(Window w) => (previous ? "上次 · " : "") + w.Text;
         // The provider can put either period in either slot. Compact gets
@@ -90,20 +98,26 @@ internal sealed class CodexQuota
             : $"\n本地记录 · {latest.Time.LocalDateTime:HH:mm}"), extra);
     }
 
-    private static FileInfo? SessionFile(string home, CodexTaskRow row)
+    private static FileInfo? SessionFile(string root, CodexQuotaFile row, HashSet<string> checkedFolders)
     {
         if (!Guid.TryParseExact(row.Thread, "D", out _)) return null;
         var local = row.File.StartsWith(@"\\?\", StringComparison.Ordinal) ? row.File[4..] : row.File;
-        var root = Path.GetFullPath(Path.Combine(home, "sessions")) + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(local);
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
         var file = new FileInfo(path);
         if (!file.Name.StartsWith("rollout-", StringComparison.Ordinal) ||
-            !file.Name.EndsWith("-" + row.Thread + ".jsonl", StringComparison.OrdinalIgnoreCase) ||
-            !file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
-        for (var parent = file.Directory; parent != null && parent.FullName.Length >= root.Length - 1;
-             parent = parent.Parent)
-            if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            !file.Name.EndsWith("-" + row.Thread + ".jsonl", StringComparison.OrdinalIgnoreCase)) return null;
+        // Same-day rollouts share the directory chain. Check it once per read,
+        // never across polls, and only cache a fully validated directory.
+        if (file.DirectoryName is not { } folder) return null;
+        if (!checkedFolders.Contains(folder))
+        {
+            for (var parent = file.Directory; parent != null && parent.FullName.Length >= root.Length - 1;
+                 parent = parent.Parent)
+                if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            checkedFolders.Add(folder);
+        }
+        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
         return file;
     }
 
@@ -122,7 +136,7 @@ internal sealed class CodexQuota
 
     // Only decode token_count event rows. Skip intervening lines as opaque bytes,
     // including tool arguments, text, messages and images. Never deserialize a rollout.
-    private static Sample? FindLastUsage(string path, bool cold)
+    private static Sample? FindLastUsage(string path, bool cold, DateTimeOffset now)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.RandomAccess);
@@ -131,8 +145,10 @@ internal sealed class CodexQuota
         int cap = (cold ? 4 : 1) * 1024 * 1024;
         long end = file.Length;
         int count = (int)Math.Min(end, 64 * 1024);
+        Sample? expired = null;
         while (count > 0)
         {
+            Sample? newest = null;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(count);
             try
             {
@@ -155,6 +171,7 @@ internal sealed class CodexQuota
                             var root = doc.RootElement;
                             if (root.GetProperty("type").GetString() == "event_msg" &&
                                 root.GetProperty("timestamp").TryGetDateTimeOffset(out var time) &&
+                                time <= now.AddSeconds(15) && (newest == null || time > newest.Time) &&
                                 root.GetProperty("payload") is var payload &&
                                 payload.GetProperty("type").GetString() == "token_count" &&
                                 payload.TryGetProperty("rate_limits", out var limits) &&
@@ -164,7 +181,12 @@ internal sealed class CodexQuota
                                 var windows = new List<Window>(2);
                                 foreach (var key in new[] { "primary", "secondary" })
                                     if (ParseWindow(limits, key) is { } window) windows.Add(window);
-                                if (windows.Count > 0) return new(time, windows.ToArray());
+                                if (windows.Count > 0)
+                                {
+                                    var sample = new Sample(time, windows.ToArray());
+                                    if (sample.Windows.Any(w => w.Reset > now)) newest = sample;
+                                    else expired ??= sample;
+                                }
                             }
                         }
                         catch (Exception ex) when (ex is JsonException or InvalidOperationException
@@ -174,9 +196,10 @@ internal sealed class CodexQuota
                 }
             }
             finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+            if (newest != null) return newest;
             if (count >= cap || count >= end) break;
             count = (int)Math.Min(end, Math.Min(cap, count * 16));
         }
-        return null;
+        return expired;
     }
 }

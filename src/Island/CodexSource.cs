@@ -161,7 +161,7 @@ internal sealed class CodexSource : IDisposable
                 Reset();
                 owner = snapshot.Owner;
             }
-            var (quota, detail, week) = quotas.Read(home, snapshot.Rows, now, desktopStarted);
+            var (quota, detail, week) = quotas.Read(home, snapshot.QuotaFiles, now, desktopStarted);
             var result = tracker.Observe(snapshot.Rows, desktopStarted.Value, now);
             if (!stop.IsCancellationRequested)
             {
@@ -187,7 +187,7 @@ internal sealed class CodexSource : IDisposable
 }
 
 internal sealed record CodexTaskRow(
-    string Thread, string Name, string File, long UpdatedMs, string Turn, string State,
+    string Thread, string Name, long UpdatedMs, string Turn, string State,
     long Started, long Ended, bool Answered, bool Waiting, bool Queued,
     string GoalId, string GoalState, long GoalUpdatedMs);
 

@@ -2,6 +2,14 @@
 
 按版本倒序排列。v1.0.0 至 v1.6.0 的历史版本按源码归档顺序导入，之后的版本在对应标签下发布。
 
+## [v1.6.2](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.2) · 同步 Codex 后台任务的最新额度
+
+- 主会话没有新回复时，灵动岛也会从同一账号、同一用户的子任务和后台会话中读取额度。按记录时间更新五小时和周额度，跳过过期记录。
+- 后台活动只影响额度。任务列表、等待操作和完成提醒仍只跟踪主会话，切换账号后会清空旧缓存。
+- 针对 [Issue #1](https://github.com/KAMIK758/Desktop-Island/issues/1) 增加回归测试，覆盖后台更新、账号切换、乱序写入、额度重置和已打开的双屏预览。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.2) · [与 v1.6.1 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.6.1...v1.6.2)
+
 ## [v1.6.1](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.1) · 统一 Codex 任务完成提醒
 
 - Codex 给出最终答复后，纯文字回复和调用过工具的任务都会显示「Codex 任务完成」，天蓝色光带闪两次。连续检查之间结束的短回复也能识别。

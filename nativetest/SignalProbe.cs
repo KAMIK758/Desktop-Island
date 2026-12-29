@@ -89,10 +89,10 @@ static partial class Integration
         // a desktop restart. All files and rendered labels here are synthetic.
         var sessions=Directory.CreateDirectory(Path.Combine(home,"sessions")).FullName;
         var trace=Path.Combine(sessions,$"rollout-local-{id}.jsonl");
-        string Sample(long at,long fiveReset,int weekUsed)=>System.Text.Json.JsonSerializer.Serialize(new {
+        string Sample(long at,long fiveReset,int weekUsed,int fiveUsed=14)=>System.Text.Json.JsonSerializer.Serialize(new {
             timestamp=DateTimeOffset.FromUnixTimeSeconds(at).UtcDateTime.ToString("O"),
             type="event_msg",payload=new {type="token_count",rate_limits=new {limit_id="codex",
-                primary=new {used_percent=14,window_minutes=300,resets_at=fiveReset},
+                primary=new {used_percent=fiveUsed,window_minutes=300,resets_at=fiveReset},
                 secondary=new {used_percent=weekUsed,window_minutes=10080,resets_at=stamp+460800}
             }}
         })+"\n";
@@ -127,6 +127,45 @@ static partial class Integration
         Yes(peers.All(w=>!Contents(w).Any(s=>s.Contains("剩余"))),"Desktop exit hides account percentages");
         await Poll(0);
         Yes(peers.All(w=>Contents(w).Contains("上次 · 本周剩余 72%")),"Restart restores labelled local sample");
+        // Issue #1, using only local fixtures. Leave the previous main thread
+        // idle while a child starts, finishes and reports a newer balance.
+        string Weekly(long at,int percent)=>System.Text.Json.JsonSerializer.Serialize(new {
+            timestamp=DateTimeOffset.FromUnixTimeSeconds(at).UtcDateTime.ToString("O"),
+            type="event_msg",payload=new {type="token_count",rate_limits=new {limit_id="codex",
+                secondary=new {used_percent=percent,window_minutes=10080,resets_at=stamp+460800}
+            }}
+        })+"\n";
+        (string Id,string File) Worker(string source, string role, string sample, string owner="a"){
+            var worker=Guid.NewGuid().ToString("D");
+            var path=Path.Combine(sessions,$"rollout-worker-{worker}.jsonl");
+            File.WriteAllText(path,sample);
+            Sql("state_5",$"INSERT INTO threads VALUES ('{worker}','内部演示','{path.Replace("'","''")}',{stamp*1000},'{owner}','b',0,'{source}','{role}','Codex Desktop',null);");
+            return (worker,path);
+        }
+        bool NoWorkerUi(Window w){
+            var agent=Get(w,"agent");
+            var titles=(string[])agent.GetType().GetProperty("Titles")!.GetValue(agent)!;
+            return titles.Length==0 && !Lamp(w).Contains("等待你操作") && !Lamp(w).Contains("任务完成")
+                && !Contents(w).Any(t=>t.Contains("内部演示"));
+        }
+        File.AppendAllText(trace,Weekly(stamp-2100,2));
+        await Poll(0);
+        await ShowSample("sync-before");
+        Yes(peers.All(w=>Contents(w).Contains("上次 · 本周剩余 98%")),"Both displays start from last-known 98%");
+        const string spawn="""{"subagent":{"thread_spawn":{"depth":1}}}""";
+        const string other="""{"subagent":{"other":"fixture"}}""";
+        var child=Worker(spawn,"subagent",Weekly(stamp-2,4));
+        History($"INSERT INTO thread_turns VALUES ('{child.Id}','child',1,'inProgress',{stamp-9},null,null,null);");
+        await Poll(0);
+        await ShowSample("sync-child");
+        Yes(peers.All(w=>Contents(w).Contains("本周剩余 96%") && NoWorkerUi(w)),
+            "Child updates weekly 98% to 96% on both screens with no extra task");
+        History($$"""
+            INSERT INTO thread_items VALUES ('{{child.Id}}','child','answer','agentMessage','{"phase":"final_answer"}',1);
+            UPDATE thread_turns SET status='completed',completed_at={{stamp}},final_agent_item_id='answer' WHERE thread_id='{{child.Id}}';
+            """);
+        await Poll(0);await Poll(3);
+        Yes(peers.All(NoWorkerUi),"No blue completion card or extra title after a child finishes");
         File.AppendAllText(trace,Sample(stamp,stamp+14400,28));
         Sql("state_5",$"UPDATE threads SET updated_at_ms={stamp*1000}");
         await Poll(0);
@@ -152,6 +191,20 @@ static partial class Integration
         File.AppendAllText(trace,Sample(stamp,stamp+14400,29));
         await Poll(0);
         Yes(peers.All(w=>Contents(w).Contains("本周剩余 71%")),"Week-only change refreshes an open preview");
+        var bg=Worker(other,"internal",Sample(stamp+1,stamp+14400,31,17));
+        History($"INSERT INTO thread_turns VALUES ('{bg.Id}','other',1,'waitingOnUserInput',{stamp},null,null,null);");
+        await Poll(1);
+        await ShowSample("sync-preview");
+        Yes(peers.All(w=>Contents(w).Contains("5 小时剩余 83%") && Contents(w).Contains("本周剩余 69%")
+            && NoWorkerUi(w)),"Open previews receive both balances without a background question");
+        Worker(spawn,"subagent",Sample(stamp+2,stamp+14400,90,98),"different");
+        await Poll(2);
+        Yes(peers.All(w=>Contents(w).Contains("5 小时剩余 83%") && Contents(w).Contains("本周剩余 69%")
+            && NoWorkerUi(w)),"Foreign account ignored on both displays");
+        File.AppendAllText(trace,Sample(stamp+3,stamp+14400,32,19));
+        await Poll(3);
+        Yes(peers.All(w=>Contents(w).Contains("5 小时剩余 81%") && Contents(w).Contains("本周剩余 68%")
+            && NoWorkerUi(w)),"Main thread subsequently updates both open previews");
         foreach(var w in peers)Call(w,"Collapse");
         await Task.Delay(390);
         await (Task)Call(win,"LoadApps")!;
@@ -243,7 +296,7 @@ static partial class Integration
                     if(i==0){
                         if(on&&shots.Count>0&&shots[^1].Ms<600&&clock.ElapsedMilliseconds>=600)
                             Image(peers[i],(System.Windows.Controls.Grid)Get(peers[i],"shell"),"reply-"+style,false);
-                        var pic=new CroppedBitmap(bitmap,new Int32Rect(13,0,444,83));
+                        var pic=new CroppedBitmap(bitmap,new Int32Rect((bitmap.PixelWidth-444)/2,0,444,83));
                         pic.Freeze();shots.Add(((int)clock.ElapsedMilliseconds,pic));
                     }
                     if(!lit[i]&&on)highs[i]++;
