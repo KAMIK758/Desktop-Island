@@ -9,7 +9,7 @@ internal partial class Notch
 {
     // Lay out content once per target. During the tween only the mask, offset and opacity change.
     readonly Grid frame=new(){Background=Ink};
-    readonly TranslateTransform lift=new();
+    readonly TranslateTransform lift=new(),contentLift=new();
     readonly UnreadLight glint=new();
     ScaleTransform rimScale=>glint.ContourScale;
     readonly Border rim=new(){
@@ -58,10 +58,10 @@ internal partial class Notch
         frame.Clip=Geometry.Empty;frame.Children.Add(outgoing);frame.Children.Add(shell);
         page.RenderTransform=pageOffset;
         var depart=new TransformGroup();
-        depart.Children.Add(exitOffset);depart.Children.Add(lift);
+        depart.Children.Add(exitOffset);depart.Children.Add(contentLift);
         outgoing.RenderTransform=depart;
         System.Windows.Input.KeyboardNavigation.SetTabNavigation(outgoing,System.Windows.Input.KeyboardNavigationMode.None);
-        shell.RenderTransform=lift;
+        shell.RenderTransform=contentLift;
         // Keep the rim on the moving edge while the content is laid out only once.
         rim.RenderTransform=lift;rim.Child=glint;
         frame.Children.Add(glimmer);
@@ -77,6 +77,14 @@ internal partial class Notch
         double mid=(frame.ActualWidth>0?frame.ActualWidth:Width)/2;
         water.Follow(mid+value.Width*.5-Shoulder,y,h,value.Visible);
         if(lift.Y!=y)lift.Y=y;
+        // The outline can still be lifting after the text has landed.
+        // Keep both pages on device pixels without stepping the vector rim.
+        double textY=y;
+        if(y>0&&y<CapsuleGap){
+            double pitch=VisualTreeHelper.GetDpi(frame).DpiScaleY*surfaceScale;
+            textY=Math.Round(y*pitch)/pitch;
+        }
+        if(contentLift.Y!=textY)contentLift.Y=textY;
         if(songLinks.Count>0)MoveSong(f);
         if(footer!=null)FollowFooter(h,f);
         if(frame.Opacity!=value.Visible)frame.Opacity=value.Visible;

@@ -25,6 +25,31 @@ dotnet build ./nativetest/NativeTest.csproj -c Release
 
 第一条命令默认使用测试数据。另两条仅编译集成测试工具。请先阅读对应目录下的 `Program.cs` 再运行桌面测试。部分模式会操作窗口、系统媒体、通知、设备或读取本地会话状态，适合独立的测试账户。不要上传含个人信息的输出。
 
+### 检查额度文字清晰度
+
+从 v1.6.4 起，可以在开启系统动画、使用常规对比度的 Windows 桌面运行下面的测试。程序在当前各屏幕上创建隐藏窗口，使用虚构任务和额度。测试只渲染自己的窗口，不截取真实桌面，也不接管鼠标。
+
+```powershell
+dotnet build ./src/Island/Island.csproj -c Release -o ./publish/test-app
+dotnet build ./nativetest/NativeTest.csproj -c Release -o ./publish/test-tools
+$target = (Resolve-Path ./publish/test-app/Island.dll).Path
+$runner = (Resolve-Path ./publish/test-tools/NativeTest.exe).Path
+foreach ($mode in 'quota-ink','clarity','handoff') {
+    $dir = New-Item -ItemType Directory -Path "./publish/check-$mode" -Force
+    Push-Location $dir.FullName
+    try {
+        & $runner $target "--rhythm-$mode"
+        if ($LASTEXITCODE) { throw "检查未通过 $mode" }
+    } finally { Pop-Location }
+}
+```
+
+- `quota-ink` 以每块屏幕上的常态额度为基准，检查过渡中的笔画、字号、像素对齐和亮度。测试含周额度、五小时与周额度同显、音乐与 Codex 共存等场景。
+- `clarity` 检查标题、额度、歌曲和天气文字在预览开合时是否出现叠字、缩放或残留。
+- `handoff` 检查快速移入、移出时的亮度连续性及点击范围。
+
+各组结果分别保存在 `publish/check-*/native-reports/check.log`。如需查看模拟画面，可先在当前 PowerShell 会话设置 `$env:ISLAND_TEST_PREVIEW_FRAMES = '1'`，前两组测试会在对应的报告目录输出 PNG 样本。
+
 ### 检查账号切换和定位指示
 
 v1.6.3 增加隔离测试。在 Windows 桌面从仓库根目录执行以下命令。测试会创建临时窗口和本地测试报告，使用虚构的账户、任务、通知和任务栏，不会请求位置坐标。

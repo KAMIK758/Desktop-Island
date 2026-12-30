@@ -30,7 +30,7 @@ internal partial class Notch
     }
     readonly record struct Origin(Part Kind,Border Box,Rect Bounds);
     readonly record struct Link(Part Kind,Border Before,Border After,Rect Start,Rect OldLayout,Rect Destination,
-        MatrixTransform Out,MatrixTransform In,bool Exchange,RectangleGeometry? OutClip,RectangleGeometry? InClip);
+        MatrixTransform Out,MatrixTransform In,bool Exchange,bool NativeText,RectangleGeometry? OutClip,RectangleGeometry? InClip);
     readonly List<Link> songLinks=new(7);
     readonly List<UIElement> songEntering=new(),songLeaving=new();
     EventHandler? songArranged;
@@ -56,7 +56,7 @@ internal partial class Notch
     double flightMs;
     Rect RelativeBox(UIElement box){
         var rect=box.TransformToAncestor(frame).TransformBounds(new Rect(box.RenderSize));
-        rect.Offset(0,-lift.Y);
+        rect.Offset(0,-contentLift.Y);
         return rect;
     }
     Origin[]? CaptureSong(bool detailed){
@@ -66,7 +66,7 @@ internal partial class Notch
             .Select(kv=>new Origin(kv.Key,kv.Value,RelativeBox(kv.Value))).ToArray();
         return origins.Length>0&&(detailed||mode!=Mode.Music||origins.Length==3)?origins:null;
     }
-    void LinkSong(Origin[] origins,int duration,bool detailed){
+    void LinkSong(Origin[] origins,int duration,bool detailed,bool crisp){
         // Wait for the single target layout, never force a synchronous
         // measure from a frame callback. The moving rim uses the same clock.
         flightMs=duration-(detailed?29:32);rowFlight=detailed;
@@ -79,6 +79,7 @@ internal partial class Notch
                 bool text=old.Kind is Part.Headline or Part.Title or Part.Artist or Part.Conditions;
                 var link=new Link(old.Kind,old.Box,fresh,old.Bounds,RelativeBox(old.Box),RelativeBox(fresh),new(),new(),
                     old.Kind==Part.Headline&&old.Box.Child is TextBlock a&&fresh.Child is TextBlock b&&a.Text!=b.Text,
+                    crisp&&(text||old.Kind is Part.Allowance or Part.Degrees or Part.Codex),
                     text?new RectangleGeometry():null,text?new RectangleGeometry():null);
                 if(text){old.Box.Clip=link.OutClip;fresh.Clip=link.InClip;}
                 old.Box.RenderTransform=link.Out;fresh.RenderTransform=link.In;
@@ -116,11 +117,18 @@ internal partial class Notch
         double travel=Math.Abs(extent)<15?glide:Math.Clamp((currentOutline.Height-start.Height)/extent,0,1);
         double follow=glide+(.79*(travel-glide))*(1-Soften((t-.75)/.25));
         Span<Rect> live=stackalloc Rect[songLinks.Count];
+        double oldAlpha=outgoing.Opacity,newAlpha=page.Opacity;
+        bool incoming=newAlpha>=oldAlpha;
+        // Keep a small accent when the words change, without an empty
+        // frame between the greeting and the new task description.
+        double change=1-.16*Ease(Math.Min(oldAlpha,newAlpha));
+        var dpi=VisualTreeHelper.GetDpi(frame);
+        double sx=dpi.DpiScaleX*surfaceScale,sy=dpi.DpiScaleY*surfaceScale;
         int index=0;
         foreach(var item in songLinks){
             // A greeting and a task are different words sharing the same
             // space. Exchange them at the midpoint, never draw both there.
-            if(item.Exchange){
+            if(item.Exchange&&!item.NativeText){
                 item.Before.Opacity=1-Ease((ms-16)/53);
                 item.After.Opacity=Ease((ms-69)/55);
             }
@@ -142,6 +150,11 @@ internal partial class Notch
             // Match *both* limits of the measured number, not just its
             // baseline and height. Long names keep their natural proportions.
             double width=a.Width+(b.Width-a.Width)*px;
+            if(item.NativeText){
+                live[index++]=MoveLabel(item,new Rect(x,y,width,height),incoming,
+                    item.Exchange?change:1,sx,sy);
+                continue;
+            }
             double ko=height/item.OldLayout.Height,ki=height/b.Height;
             bool fit=item.Kind is Part.Allowance or Part.Degrees||
                 item.OutClip!=null&&!item.Exchange&&Math.Abs(item.OldLayout.Width*ko-b.Width*ki)<.074*width;
@@ -172,6 +185,26 @@ internal partial class Notch
             if(alpha>0&&(rowFlight||compact||mode!=Mode.Music))alpha*=Clearance(box,live,t);
             if(item.Opacity!=alpha)item.Opacity=alpha;
         }
+    }
+    // Two differently hinted runs never coincide perfectly, even when
+    // their bounding boxes match. Only one run paints, at its native size.
+    // The hidden carrier follows its bounds for hit testing and reversal.
+    Rect MoveLabel(Link pair,Rect lane,bool incoming,double alpha,double sx,double sy){
+        double before=incoming?0:alpha,after=incoming?alpha:0;
+        if(pair.Before.Opacity!=before)pair.Before.Opacity=before;
+        if(pair.After.Opacity!=after)pair.After.Opacity=after;
+        var face=incoming?pair.Destination:pair.OldLayout;
+        bool right=pair.Kind is Part.Allowance or Part.Degrees or Part.Codex;
+        double x=right?lane.Right-face.Width:lane.Left;
+        double y=lane.Top+(lane.Height-face.Height)*.5;
+        x=Math.Round(x*sx)/sx;
+        y=Math.Round((y+contentLift.Y)*sy)/sy-contentLift.Y;
+        Matrix At(Rect layout)=>new(layout.Width>0?face.Width/layout.Width:1,0,0,face.Height/layout.Height,
+            x-layout.X,y-layout.Y);
+        var outgoingPose=At(pair.OldLayout);var incomingPose=At(pair.Destination);
+        if(pair.Out.Matrix!=outgoingPose)pair.Out.Matrix=outgoingPose;
+        if(pair.In.Matrix!=incomingPose)pair.In.Matrix=incomingPose;
+        return new Rect(x,y,face.Width,face.Height);
     }
     void FitMovingLabels(Span<Rect> positions){
         // The title's two ellipsized versions can be different lengths.
@@ -232,7 +265,7 @@ internal partial class Notch
             item.After.ClearValue(RenderTransformProperty);
             if(item.OutClip!=null)item.Before.ClearValue(ClipProperty);
             if(item.InClip!=null)item.After.ClearValue(ClipProperty);
-            if(item.Exchange){
+            if(item.Exchange||item.NativeText){
                 item.Before.ClearValue(OpacityProperty);item.After.ClearValue(OpacityProperty);
             }
         }
