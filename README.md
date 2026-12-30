@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/KAMIK758/Desktop-Island/releases/latest"><strong>下载 Windows 版</strong></a> ·
   <a href="#快速上手">快速上手</a> ·
-  <a href="CHANGELOG.md">32 个版本</a> ·
+  <a href="CHANGELOG.md">33 个版本</a> ·
   <a href="BUILDING.md">从源码构建</a> ·
   <a href="#支持项目">支持项目</a>
 </p>
@@ -16,7 +16,7 @@
 
 **Windows 11 x64**　·　**C# / WPF / .NET 10**　·　[GPL-3.0-only](LICENSE)
 
-[v1.6.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.3) 修复定位指示与界面刷新时的句柄增长。切换账号会清除原账号的 Codex 提醒，日志乱序和时间偏差也有了对应处理。
+[v1.6.4](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.4) 修复了悬停预览和点击展开时“本周剩余”短暂模糊的问题。即使中途移开鼠标，或同时显示音乐和 Codex，额度文字也能保持清晰。
 
 ## 安装
 

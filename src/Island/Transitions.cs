@@ -64,9 +64,17 @@ internal partial class Notch
         // When the pointer reverses mid-fade, carry over the visible fraction
         // instead of starting another fade from an almost invisible page.
         var oldAlpha=page.Opacity;
-        double returned=outgoing.Child==null?0:Math.Min(1-oldAlpha,outgoing.Opacity);
+        bool previewPair=previous==Shape.Compact&&shape==Shape.Peek||
+            previous==Shape.Peek&&shape==Shape.Compact;
         var origin=fade&&page.Child!=null?page.TranslatePoint(new Point(),shell):default;
         var sources=fade&&resizing&&wasSummary&&compatible?CaptureSong(detailed):null;
+        // A shared label paints on one page only. Its actual opacity can
+        // be much higher than 1 - oldAlpha. Carry that level across a turn
+        // so a quick click during hover cannot halve the quota's contrast.
+        // While music is playing the whole Codex row carries the quota.
+        bool crisp=sources!=null&&(previewPair||mode==Mode.Codex||detailed&&songParts.ContainsKey(Part.Codex));
+        bool carry=crisp&&songLinks.Exists(static link=>link.NativeText);
+        double returned=outgoing.Child==null?0:carry?outgoing.Opacity:Math.Min(1-oldAlpha,outgoing.Opacity);
         if(outgoing.Child!=null||page.HasAnimatedProperties)StopContentFade();
         if(!fade){
             // Fullscreen has one continuous opacity on the outer frame.
@@ -85,8 +93,7 @@ internal partial class Notch
         // A compact line and the overview occupy different baselines. Wait
         // for the widening mask before revealing the new text, then cross
         // quickly. On return, release the wide text before its ends clip.
-        bool exchange=sources==null&&((previous==Shape.Compact&&shape==Shape.Peek)||
-            (previous==Shape.Peek&&shape==Shape.Compact));
+        bool exchange=sources==null&&previewPair;
         double center=opening?90:52;
         if(wasSummary&&page.Child is {} child&&page.ActualWidth>0){
             outgoing.Margin=new Thickness(0,Math.Max(0,origin.Y),0,0);
@@ -100,7 +107,7 @@ internal partial class Notch
                     Curve(.4,0,.77,opening?.38:.74)));
                 fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(center+26),Curve(.3,.10,.58,1)));
             }else{
-                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame((sources!=null?.677:.505)*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame((crisp?.94:sources!=null?.677:.505)*oldAlpha,AtMs(cross*.5),Curve(.38,0,.67,.51)));
                 fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame(0,AtMs(cross),Curve(.33,.49,.58,1)));
             }
             BeginCue(outgoing,OpacityProperty,fadeOut);
@@ -118,13 +125,13 @@ internal partial class Notch
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.86),AtMs(center+24),Curve(.42,0,.70,.90)));
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.19,opening?.59:.71,.55,1)));
         }else{
-            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(sources!=null?.686:.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
+            fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(crisp?.94:sources!=null?.686:.555),AtMs(cross*.5),Curve(.35,0,.67,.54)));
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(Blend(.985),AtMs(cross),Curve(.32,.58,.57,.96)));
             fadeIn.KeyFrames.Add(new SplineDoubleKeyFrame(1,AtMs(duration),Curve(.22,.74,.6,1)));
         }
         fadeIn.Completed+=(_,_)=>{if(fadeId==id)StopContentFade();};
         BeginCue(page,OpacityProperty,fadeIn);
-        if(sources!=null)LinkSong(sources,duration,detailed);
+        if(sources!=null)LinkSong(sources,duration,detailed,crisp);
         else if(resizing)BeginCue(pageOffset,TranslateTransform.YProperty,SettleOffset(opening?-6:4,duration));
     }
     static DoubleAnimationUsingKeyFrames SettleOffset(double distance,int ms)=>

@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version such as 1.6.3, or all for every unpublished tag"
+        description: "Version such as 1.6.4, or all for every unpublished tag"
         required: true
-        default: "1.6.3"
+        default: "1.6.4"
         type: string
 
 permissions:

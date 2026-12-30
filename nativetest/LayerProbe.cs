@@ -187,6 +187,12 @@ static partial class Integration
         if(job=="--rhythm-crowded"){
             await CrowdedSummary(main,a,Stage,Set);return;
         }
+        if(job=="--rhythm-quota-ink"){
+            await QuotaInkProbe(main,a,Stage,Set);return;
+        }
+        if(job=="--rhythm-clarity"){
+            await ClarityProbe(main,Stage,Set);return;
+        }
         if(job=="--rhythm-compact"){
             await SummaryProbe(main,Stage,Set);return;
         }

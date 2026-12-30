@@ -2,6 +2,14 @@
 
 按版本倒序排列。v1.0.0 至 v1.6.0 的历史版本按源码归档顺序导入，之后的版本在对应标签下发布。
 
+## [v1.6.4](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.4) · 修复悬停展开时 Codex 额度文字短暂模糊
+
+- 常态、悬停预览和点击展开时，Codex 主额度保持同一字号。过渡中只绘制一份文字，按所在屏幕的物理像素对齐，减少“本周剩余”和百分比的重影。
+- 预览中途点击或移开鼠标时，文字从当前位置和亮度继续过渡。音乐与 Codex 同时显示时也适用。保留原有的悬停延迟、开合回弹和数字滚动。
+- 新增额度笔画与文字清晰度回归测试，覆盖胶囊和瀑布两种外观、双屏缩放以及快速反向操作。详见[构建指南](BUILDING.md#检查额度文字清晰度)。
+
+[源码](https://github.com/KAMIK758/Desktop-Island/tree/v1.6.4) · [与 v1.6.3 比较](https://github.com/KAMIK758/Desktop-Island/compare/v1.6.3...v1.6.4)
+
 ## [v1.6.3](https://github.com/KAMIK758/Desktop-Island/releases/tag/v1.6.3) · 修复长期运行时的句柄增长与 Codex 同步问题
 
 - 修复定位指示与界面反复刷新时系统句柄持续增加的问题。任务栏重建后，定位箭头会重新核对使用状态。

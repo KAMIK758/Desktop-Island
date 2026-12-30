@@ -336,10 +336,12 @@ internal partial class Notch
     bool SummaryVisible=>peek&&hoverView==HoverView.Overview||(opened&&view is View.Home or View.Player);
     string TaskLabel=>agent.Titles.Length>0?agent.Titles[0]:(!agent.Connected?"任务状态暂不可用":agent.Status=="暂无任务"?"暂无 Codex 任务":agent.Status);
     string Quota=>string.IsNullOrWhiteSpace(agent.Quota)||agent.Quota=="--"?"额度暂不可用":agent.Quota;
-    TextBlock QuotaText(bool compact=false,string? week=null){
+    // One primary face across summaries, hover and panel. Even half
+    // a DIP changes the advances of the digits and the percent sign.
+    TextBlock QuotaText(string? week=null){
         var label=week??Quota;
         var ink=QuotaInk(label,week!=null);
-        var text=Text(label,compact||week!=null?12.5:13,ink,true,156);
+        var text=Text(label,week!=null?12.5:13,ink,true,156);
         text.HorizontalAlignment=HorizontalAlignment.Right;
         DetailTip(text,QuotaTip);
         return text;
@@ -387,7 +389,7 @@ internal partial class Notch
         if(ShowMusicQuota){
             var logo=ChatGptIcon();
             musicLogo=(Image)logo.Content;
-            musicQuotaText=QuotaText(true);
+            musicQuotaText=QuotaText();
             tail.Children.Add(CompactExtras>80?MarginOf(new Border{Width=1,Height=16,Background=Line},6,0,6):CompactDivider());
             tail.Children.Add(logo);
             tail.Children.Add(Space(6));tail.Children.Add(Number(musicQuotaText,"quota"));
@@ -429,7 +431,7 @@ internal partial class Notch
                 taskLabel=Split(taskLabel,MarginOf(clock,6));
                 taskLabel.MaxWidth=170;
             }
-            var summary=Split(taskLabel,Row(CompactDivider(),SharedPart(Part.Allowance,Number(QuotaText(true),"quota"))));
+            var summary=Split(taskLabel,Row(CompactDivider(),SharedPart(Part.Allowance,Number(QuotaText(),"quota"))));
             summary.MaxWidth=BodyLimit-2*Shoulder-32-25-CompactExtras-6;
             row=Row(SharedPart(Part.Badge,ChatGptIcon()),Space(9),summary);
         }else{
